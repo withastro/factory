@@ -99,6 +99,7 @@ const installationCache = new Map<string, number | null>();
 export function clearIdentityCaches(): void {
 	identityCache.clear();
 	installationCache.clear();
+	gitIdentityCache.clear();
 }
 
 function appFor(credentials: GitHubCredentials): App {
@@ -237,6 +238,37 @@ async function personaInstallationId(
 	}
 	installationCache.set(key, installationId);
 	return installationId;
+}
+
+// ---------- Commit identity ----------
+
+/** The name and email git records on a commit. */
+export interface GitIdentity {
+	name: string;
+	email: string;
+}
+
+const gitIdentityCache = new Map<string, Promise<GitIdentity>>();
+
+/**
+ * The git identity that makes GitHub attribute a commit to an App's bot
+ * account: `<slug>[bot]` with its `<id>+<slug>[bot]` noreply address. The
+ * bot account's user id differs from the App id, so it is looked up.
+ */
+export function gitIdentityFor(persona: PersonaClient): Promise<GitIdentity> {
+	const name = `${persona.identity.login}[bot]`;
+	let cached = gitIdentityCache.get(name);
+	if (!cached) {
+		cached = persona.client.rest.users
+			.getByUsername({ username: name })
+			.then(({ data }) => ({
+				name,
+				email: `${data.id}+${name}@users.noreply.github.com`,
+			}));
+		gitIdentityCache.set(name, cached);
+		cached.catch(() => gitIdentityCache.delete(name));
+	}
+	return cached;
 }
 
 // ---------- Authorship ----------

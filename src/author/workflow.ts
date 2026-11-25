@@ -17,6 +17,7 @@ import {
 	createPersonaClient,
 	createPersonaScopedToken,
 	type FactoryIdentities,
+	gitIdentityFor,
 	resolveFactoryIdentities,
 } from '../github/identity.ts';
 import { upsertIssueComment } from '../github/issues.ts';
@@ -569,16 +570,21 @@ export class AuthorWorkflow extends WorkflowEntrypoint<
 					return { kind: 'unchanged' as const };
 				}
 				// The token exists only inside this step and is scoped to
-				// repository contents. Commits are pushed as the author persona.
+				// repository contents. Commits are made and pushed as the author
+				// persona, so GitHub attributes them to its App.
+				const repository = {
+					owner: params.owner,
+					repo: params.repo,
+					installationId: params.installationId,
+				};
 				const token = await createPersonaScopedToken(
 					this.env,
 					'author',
-					{
-						owner: params.owner,
-						repo: params.repo,
-						installationId: params.installationId,
-					},
+					repository,
 					{ contents: 'write' },
+				);
+				const committer = await gitIdentityFor(
+					await createPersonaClient(this.env, 'author', repository),
 				);
 				const pushed = await commitAndPushFastForward(sandbox(), {
 					owner: params.owner,
@@ -587,6 +593,7 @@ export class AuthorWorkflow extends WorkflowEntrypoint<
 					message: result.commitMessage ?? 'fix: address review feedback',
 					token,
 					dirty: true,
+					committer,
 				});
 				if (!pushed.pushed || !pushed.sha) {
 					return { kind: 'failed' as const, detail: pushed.detail };

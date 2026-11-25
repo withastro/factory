@@ -58,6 +58,7 @@ const {
 	authorIdentities,
 	clearIdentityCaches,
 	createPersonaClient,
+	gitIdentityFor,
 	isAuthoredBy,
 	personaCredentialsFromWorkerEnv,
 	resolveFactoryIdentities,
@@ -215,5 +216,22 @@ describe('identity sets', () => {
 		const shared = { main: MAIN, reviewer: MAIN, author: MAIN };
 		expect(reviewerIdentities(shared)).toEqual([MAIN]);
 		expect(allIdentities(shared)).toEqual([MAIN]);
+	});
+});
+
+describe('gitIdentityFor', () => {
+	it("uses the App's bot account id in the noreply address", async () => {
+		const getByUsername = vi.fn(async () => ({ data: { id: 361208892 } }));
+		const persona = {
+			client: { rest: { users: { getByUsername } } },
+			identity: AUTHOR,
+		} as never;
+		await expect(gitIdentityFor(persona)).resolves.toEqual({
+			name: 'astro-factory-author[bot]',
+			email: '361208892+astro-factory-author[bot]@users.noreply.github.com',
+		});
+		expect(getByUsername).toHaveBeenCalledWith({
+			username: 'astro-factory-author[bot]',
+		});
 	});
 });

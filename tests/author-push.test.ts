@@ -72,6 +72,39 @@ describe('fast-forward push for owned branches', () => {
 		expect(rebase).not.toContain('git pull');
 	});
 
+	it('commits and rebases as the given identity', async () => {
+		let pushes = 0;
+		const sandbox = fakeSandbox((command) => {
+			if (command.includes('git push')) {
+				pushes += 1;
+				return pushes === 1
+					? { exitCode: 1, stderr: ' ! [rejected] (fetch first)' }
+					: { exitCode: 0 };
+			}
+			if (command.includes('rev-parse'))
+				return { exitCode: 0, stdout: 'd'.repeat(40) };
+			return { exitCode: 0 };
+		});
+		await commitAndPushFastForward(sandbox as never, {
+			...options,
+			committer: {
+				name: 'astro-factory-author[bot]',
+				email: '361208892+astro-factory-author[bot]@users.noreply.github.com',
+			},
+		});
+		// The command is wrapped in `sh -c '…'`, so match past the quoting.
+		const asAuthor = (subcommand: string) =>
+			new RegExp(
+				String.raw`git -c user\.name=\W*astro-factory-author\[bot\]\W* -c user\.email=\W*361208892\+astro-factory-author\[bot\]@users\.noreply\.github\.com\W* ${subcommand}`,
+			);
+		expect(
+			sandbox.commands.find((command) => command.includes('commit -F')),
+		).toMatch(asAuthor('commit -F'));
+		expect(
+			sandbox.commands.find((command) => command.includes('FETCH_HEAD')),
+		).toMatch(asAuthor('rebase FETCH_HEAD'));
+	});
+
 	it('aborts a conflicting rebase and reports without leaking the token', async () => {
 		const sandbox = fakeSandbox((command) => {
 			if (command.includes('git push'))

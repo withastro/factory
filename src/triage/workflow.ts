@@ -20,6 +20,10 @@ import {
 	type InstallationClient,
 } from '../github/client.ts';
 import {
+	gitIdentityFor,
+	resolveFactoryIdentities,
+} from '../github/identity.ts';
+import {
 	addIssueLabels,
 	computePriorityLabelsToRemove,
 	createPullRequest,
@@ -791,6 +795,11 @@ export class TriageWorkflow extends WorkflowEntrypoint<
 						params.installationId,
 						{ contents: 'write' },
 					);
+					// Attributed to the main App, which pushes the fix.
+					const committer = await gitIdentityFor({
+						client: await client(),
+						identity: (await resolveFactoryIdentities(this.env)).main,
+					});
 					return commitAndPush(sandbox(), {
 						owner: params.owner,
 						repo: params.repo,
@@ -802,6 +811,7 @@ export class TriageWorkflow extends WorkflowEntrypoint<
 								: 'test(auto-triage): failing test and investigation notes'),
 						token,
 						dirty: changes.dirty,
+						committer,
 					});
 				},
 			);
