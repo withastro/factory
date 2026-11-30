@@ -22,6 +22,7 @@ import { getSandbox, type Sandbox } from '@cloudflare/sandbox';
 import type { SandboxFactory } from '@flue/runtime';
 import { cloudflareSandbox } from '@flue/runtime/cloudflare';
 import type { WorkerEnv } from '../env.ts';
+import type { GitIdentity } from '../github/identity.ts';
 import type { SkillSnapshot } from '../github/skill.ts';
 import {
 	agentCommandTimeoutNote,
@@ -252,6 +253,16 @@ export async function workspaceHasChanges(
 }
 
 /**
+ * `-c` flags that make git record `identity` as author and committer, so
+ * GitHub attributes the commit to the App's bot account. Without one, the
+ * checkout's default identity is used.
+ */
+function identityFlags(identity: GitIdentity | undefined): string {
+	if (!identity) return '';
+	return `-c user.name=${shellQuote(identity.name)} -c user.email=${shellQuote(identity.email)} `;
+}
+
+/**
  * Stage everything, commit (if the tree is dirty), and force-push the fix
  * branch. The commit message is written to a file so LLM-authored content
  * can't be interpreted by the shell; the token appears only in this one
@@ -266,6 +277,8 @@ export async function commitAndPush(
 		message: string;
 		token: string;
 		dirty: boolean;
+		/** Who the commit is attributed to: the App that pushes it. */
+		committer?: GitIdentity;
 	},
 ): Promise<{ pushed: boolean; detail: string }> {
 	assertRepoIdentifier(options.owner);
@@ -277,7 +290,7 @@ export async function commitAndPush(
 		const commit = await exec(
 			sandbox,
 			'commit',
-			`cd ${REPO_DIR} && git add -A && git commit -F /tmp/factory-commit-message.txt`,
+			`cd ${REPO_DIR} && git add -A && git ${identityFlags(options.committer)}commit -F /tmp/factory-commit-message.txt`,
 			120,
 		);
 		if (!commit.success) {
@@ -324,6 +337,8 @@ export async function commitAndPushFastForward(
 		message: string;
 		token: string;
 		dirty: boolean;
+		/** Who the commit is attributed to: the App that pushes it. */
+		committer?: GitIdentity;
 	},
 ): Promise<{ pushed: boolean; sha: string | null; detail: string }> {
 	assertRepoIdentifier(options.owner);
@@ -335,7 +350,7 @@ export async function commitAndPushFastForward(
 		const commit = await exec(
 			sandbox,
 			'commit',
-			`cd ${REPO_DIR} && git add -A && git commit -F /tmp/factory-commit-message.txt`,
+			`cd ${REPO_DIR} && git add -A && git ${identityFlags(options.committer)}commit -F /tmp/factory-commit-message.txt`,
 			120,
 		);
 		if (!commit.success) {
@@ -366,7 +381,7 @@ export async function commitAndPushFastForward(
 			'rebase',
 			// fetch + rebase rather than `git pull`: pull records its command
 			// line, token URL included, in the reflog.
-			`cd ${REPO_DIR} && git fetch ${remote} ${shellQuote(options.branch)} && git rebase FETCH_HEAD`,
+			`cd ${REPO_DIR} && git fetch ${remote} ${shellQuote(options.branch)} && git ${identityFlags(options.committer)}rebase FETCH_HEAD`,
 			300,
 		);
 		if (!rebase.success) {
