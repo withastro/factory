@@ -1266,53 +1266,152 @@ export class TriageWorkflow extends WorkflowEntrypoint<
 			};
 		}
 
-		const agent = init(RetriageJudge, {
-			id: [
-				'retriage',
-				params.repositoryId,
-				params.issueNumber,
-				params.deliveryId,
-			].join(':'),
-		});
-		const receipt = await step.do('dispatch retriage judge', async () =>
-			agent.dispatch({
-				initialData: {
-					owner: params.owner,
-					repo: params.repo,
-					issueNumber: params.issueNumber,
-					issueTitle: issue.title,
-					issueBody: issue.body,
-					conversation: issue.conversation,
-					model: triage.verificationModel,
-					thinkingLevel: triage.verificationThinkingLevel,
+		try {
+			const agent = init(RetriageJudge, {
+				id: [
+					'retriage',
+					params.repositoryId,
+					params.issueNumber,
+					params.deliveryId,
+				].join(':'),
+			});
+			const receipt = await step.do('dispatch retriage judge', async () =>
+				agent.dispatch({
+					initialData: {
+						owner: params.owner,
+						repo: params.repo,
+						issueNumber: params.issueNumber,
+						issueTitle: issue.title,
+						issueBody: issue.body,
+						conversation: issue.conversation,
+						model: triage.verificationModel,
+						thinkingLevel: triage.verificationThinkingLevel,
+					},
+					idempotencyKey: params.deliveryId,
+					message: {
+						kind: 'signal',
+						type: 'github.issue.retriage-requested',
+						body: 'Decide whether this issue should be re-triaged.',
+						attributes: { deliveryId: params.deliveryId },
+					},
+				}),
+			);
+			const decision = await step.do(
+				'read retriage decision',
+				{
+					retries: { limit: 3, delay: '10 seconds', backoff: 'exponential' },
+					timeout: '15 minutes',
 				},
-				idempotencyKey: params.deliveryId,
-				message: {
-					kind: 'signal',
-					type: 'github.issue.retriage-requested',
-					body: 'Decide whether this issue should be re-triaged.',
-					attributes: { deliveryId: params.deliveryId },
+				async () => {
+					try {
+						const reply = await agent.read(receipt);
+						return extractLastWrite(
+							'decision',
+							reply.data,
+							retriageDecisionSchema,
+						);
+					} catch (error) {
+						// Preserve Flue's settlement cause in the message before Workflows
+						// serializes the failed attempt and drops Error.cause.
+						console.error(
+							JSON.stringify({
+								message: 'retriage judge read failed',
+								owner: params.owner,
+								repo: params.repo,
+								issueNumber: params.issueNumber,
+								submissionId: receipt.submissionId,
+								error: formatErrorWithCauses(error),
+							}),
+						);
+						throw new Error(
+							`Retriage judge failed (submission ${receipt.submissionId}).\n${formatErrorWithCauses(error)}`,
+							{ cause: error },
+						);
+					}
 				},
+			);
+
+			if (!decision.retriage) {
+				return { outcome: 'no-retriage', reason: decision.reasoning };
+			}
+
+			// New actionable information — run the full pipeline from the staging label.
+			return await this.restartTriage(
+				step,
+				client,
+				credentials,
+				params,
+				routed,
+			);
+		} catch (error) {
+			return this.recordRetriageOrVerifyFailure(
+				step,
+				client,
+				params,
+				issue,
+				triage,
+				error,
+			);
+		}
+	}
+
+	/**
+	 * Shared failure path for `retriage()` and `verifyFix()`: an unhandled
+	 * error (most commonly an agent dispatch/read that never settles) used to
+	 * error the whole Workflow instance silently — no comment, no label
+	 * change, nothing visible on the issue. This mirrors `triage()`'s own
+	 * catch-all so a crash here is at least as loud as a crash in the full
+	 * pipeline.
+	 */
+	private async recordRetriageOrVerifyFailure(
+		step: WorkflowStep,
+		client: () => Promise<InstallationClient>,
+		params: TriageWorkflowParams,
+		issue: RoutedIssue['issue'],
+		triage: RoutedIssue['triage'],
+		error: unknown,
+	): Promise<TriageWorkflowOutcome> {
+		const message = formatErrorWithCauses(error);
+		console.error(
+			JSON.stringify({
+				message: 'retriage/verify-fix failed',
+				owner: params.owner,
+				repo: params.repo,
+				issueNumber: params.issueNumber,
+				error: message,
 			}),
 		);
-		const decision = await step.do(
-			'read retriage decision',
-			{
-				retries: { limit: 3, delay: '10 seconds', backoff: 'exponential' },
-				timeout: '15 minutes',
-			},
+		await step.do(
+			'record retriage/verify-fix failure',
+			STEP_RETRIES,
 			async () => {
-				const reply = await agent.read(receipt);
-				return extractLastWrite('decision', reply.data, retriageDecisionSchema);
+				const api = await client();
+				const attempt = Math.min(issue.failureCount + 1, MAX_TRIAGE_FAILURES);
+				await ensureLabelExists(
+					api,
+					params.owner,
+					params.repo,
+					triage.labels.failed,
+					labelAppearance(triage.labels.failed, triage.labels),
+				);
+				await replaceIssueLabels(
+					api,
+					params.owner,
+					params.repo,
+					params.issueNumber,
+					allTriageLabels(triage.labels),
+					triage.labels.failed,
+				);
+				await postIssueComment(
+					api,
+					params.owner,
+					params.repo,
+					params.issueNumber,
+					formatFailureComment(message, attempt),
+				);
 			},
 		);
-
-		if (!decision.retriage) {
-			return { outcome: 'no-retriage', reason: decision.reasoning };
-		}
-
-		// New actionable information — run the full pipeline from the staging label.
-		return this.restartTriage(step, client, credentials, params, routed);
+		return { outcome: 'failed', reason: message };
 	}
 
 	/**
@@ -1353,6 +1452,35 @@ export class TriageWorkflow extends WorkflowEntrypoint<
 	}
 
 	private async verifyFix(
+		step: WorkflowStep,
+		client: () => Promise<InstallationClient>,
+		credentials: GitHubCredentials,
+		params: TriageWorkflowParams,
+		routed: RoutedIssue,
+	): Promise<TriageWorkflowOutcome> {
+		const { issue, triage } = routed;
+
+		try {
+			return await this.runFixVerification(
+				step,
+				client,
+				credentials,
+				params,
+				routed,
+			);
+		} catch (error) {
+			return this.recordRetriageOrVerifyFailure(
+				step,
+				client,
+				params,
+				issue,
+				triage,
+				error,
+			);
+		}
+	}
+
+	private async runFixVerification(
 		step: WorkflowStep,
 		client: () => Promise<InstallationClient>,
 		credentials: GitHubCredentials,
@@ -1427,8 +1555,27 @@ export class TriageWorkflow extends WorkflowEntrypoint<
 				timeout: '15 minutes',
 			},
 			async () => {
-				const reply = await agent.read(receipt);
-				return extractLastWrite('verdict', reply.data, fixVerdictSchema);
+				try {
+					const reply = await agent.read(receipt);
+					return extractLastWrite('verdict', reply.data, fixVerdictSchema);
+				} catch (error) {
+					// Preserve Flue's settlement cause in the message before Workflows
+					// serializes the failed attempt and drops Error.cause.
+					console.error(
+						JSON.stringify({
+							message: 'fix verifier read failed',
+							owner: params.owner,
+							repo: params.repo,
+							issueNumber: params.issueNumber,
+							submissionId: receipt.submissionId,
+							error: formatErrorWithCauses(error),
+						}),
+					);
+					throw new Error(
+						`Fix verifier failed (submission ${receipt.submissionId}).\n${formatErrorWithCauses(error)}`,
+						{ cause: error },
+					);
+				}
 			},
 		);
 
