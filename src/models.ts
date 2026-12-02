@@ -28,8 +28,7 @@ export const MODEL_SPECIFIER_PROVIDERS = [
 	...LEGACY_MODEL_PROVIDERS,
 ] as const;
 
-export const WORKERS_AI_CODE_MODEL_ID = '@cf/moonshotai/kimi-k2.7-code';
-export const CODE_MODEL_ID = `workers-ai/${WORKERS_AI_CODE_MODEL_ID}`;
+export const CODE_MODEL_ID = 'claude-opus-5-5';
 export const VERIFICATION_MODEL_ID = 'claude-sonnet-5-5';
 
 /** Reviews and the triage pipeline: the strongest coding model. */

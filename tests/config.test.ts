@@ -163,7 +163,7 @@ adversary:
     model: cloudflare-ai-gateway/claude-opus-4-6
   purpleTeam:
     skill: .agents/skills/adversary-purple
-    model: cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.7-code
+    model: cloudflare-ai-gateway/workers-ai/@cf/openai/gpt-oss-120b
 `),
 		).toMatchObject({
 			adversary: {
@@ -174,8 +174,7 @@ adversary:
 				},
 				purpleTeam: {
 					skill: '.agents/skills/adversary-purple',
-					model:
-						'cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.7-code',
+					model: 'cloudflare-ai-gateway/workers-ai/@cf/openai/gpt-oss-120b',
 				},
 			},
 		});
@@ -513,13 +512,13 @@ triage:
 		const config = parseFactoryConfig(`
 version: 1
 triage:
-  model: cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.7-code
+  model: cloudflare-ai-gateway/workers-ai/@cf/openai/gpt-oss-120b
   verificationModel: cloudflare-ai-gateway/claude-haiku-4-5
 `);
 		// Gateway model ids carry their own routing and vendor segments; only the
 		// first segment is the provider, so the rest must survive intact.
 		expect(config.triage.model).toBe(
-			'cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.7-code',
+			'cloudflare-ai-gateway/workers-ai/@cf/openai/gpt-oss-120b',
 		);
 		expect(config.triage.verificationModel).toBe(
 			'cloudflare-ai-gateway/claude-haiku-4-5',
@@ -531,12 +530,12 @@ triage:
 version: 1
 triage:
   model: anthropic/claude-opus-4-6
-  verificationModel: cloudflare/@cf/moonshotai/kimi-k2.6
+  verificationModel: cloudflare/@cf/openai/gpt-oss-120b
 `);
 
 		expect(config.triage.model).toBe('cloudflare-ai-gateway/claude-opus-4-6');
 		expect(config.triage.verificationModel).toBe(
-			'cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.6',
+			'cloudflare-ai-gateway/workers-ai/@cf/openai/gpt-oss-120b',
 		);
 	});
 
@@ -550,7 +549,7 @@ triage:
 
 	it.each([
 		'openai/gpt-5',
-		'kimi-k2.6',
+		'gpt-oss-120b',
 		'/claude-opus-4-6',
 		'anthropic/',
 		'cloudflare/',
