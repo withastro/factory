@@ -58,9 +58,9 @@ GitHub webhooks ─→ Hono ingress (signature verification)
 - **Workflows**: every side effect is a checkpointed, retried step. The triage
   workflow re-reads issue labels when it runs and routes through the FSM
   (`src/triage/fsm.ts`), so queued events always act on fresh state.
-- **Agents**: Flue agents, defaulting to Workers AI (Kimi) through a shared
+- **Agents**: Flue agents, defaulting to Anthropic Claude through a shared
   **Cloudflare AI Gateway**. Repositories can name a different gateway-routed
-  model per capability, including Anthropic models (see [Models](#models)).
+  model per capability, including Workers AI models (see [Models](#models)).
   The reviewer gets read-only GitHub tools; the triage
   classifiers get no tools at all, only the conversation text. Only trusted
   workflow code writes to GitHub.
@@ -539,7 +539,7 @@ A model is named as `<provider>/<model>`. Factory bundles only the
 ensuring every inference request passes through the shared gateway:
 - Workers AI model ids include a routing prefix and their own vendor segments,
   for example
-  `cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.7-code`.
+  `cloudflare-ai-gateway/workers-ai/@cf/openai/gpt-oss-120b`.
 - Anthropic models use their normal model id, for example
   `cloudflare-ai-gateway/claude-opus-4-6`. They use the gateway's native
   Anthropic endpoint rather than calling Anthropic directly.

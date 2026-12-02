@@ -34,20 +34,16 @@ describe('Factory AI Gateway provider', () => {
 		expect(models.some((model) => model.id === 'claude-haiku-4-5')).toBe(true);
 	});
 
-	it('adds current Kimi metadata to the gateway compatibility endpoint', () => {
+	it('uses the native Anthropic gateway endpoint for the code model', () => {
 		const model = createFactoryAIGatewayProvider()
 			.getModels()
 			.find((candidate) => candidate.id === CODE_MODEL_ID);
 
 		expect(model).toMatchObject({
 			provider: AI_GATEWAY_PROVIDER,
-			api: 'openai-completions',
+			api: 'anthropic-messages',
 			baseUrl:
-				'https://gateway.ai.cloudflare.com/v1/{CLOUDFLARE_ACCOUNT_ID}/{CLOUDFLARE_GATEWAY_ID}/compat',
-			compat: {
-				supportsReasoningEffort: true,
-				sendSessionAffinityHeaders: true,
-			},
+				'https://gateway.ai.cloudflare.com/v1/{CLOUDFLARE_ACCOUNT_ID}/{CLOUDFLARE_GATEWAY_ID}/anthropic',
 		});
 	});
 

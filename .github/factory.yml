@@ -15,18 +15,18 @@ adversary:
   trigger:
     label: ai-adversary
   blueTeam:
-    model: cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.7-code
+    model: cloudflare-ai-gateway/claude-opus-5-5
   purpleTeam:
-    model: cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.7-code
+    model: cloudflare-ai-gateway/claude-opus-5-5
 
 review:
   trigger:
     label: ai-review
   skill: .agents/skills/factory-review
-  model: cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.7-code
+  model: cloudflare-ai-gateway/claude-opus-5-5
 
 triage:
   enabled: true
   autoPrOnFix: true
-  model: cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.7-code
-  verificationModel: cloudflare-ai-gateway/workers-ai/@cf/moonshotai/kimi-k2.6
+  model: cloudflare-ai-gateway/claude-opus-5-5
+  verificationModel: cloudflare-ai-gateway/claude-sonnet-5-5
