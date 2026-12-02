@@ -30,10 +30,6 @@ export const MODEL_SPECIFIER_PROVIDERS = [
 
 export const WORKERS_AI_CODE_MODEL_ID = '@cf/moonshotai/kimi-k2.7-code';
 export const CODE_MODEL_ID = `workers-ai/${WORKERS_AI_CODE_MODEL_ID}`;
-// Workers AI's '@cf/moonshotai/kimi-k2.6' was deprecated on 2026-11-20 and
-// returns HTTP 410, which silently broke retriage/fix-verification/merge-risk
-// everywhere this default was in effect. Anthropic's native gateway endpoint
-// already lists this id, so no catalog patch like Opus 5.5's is needed.
 export const VERIFICATION_MODEL_ID = 'claude-sonnet-5-5';
 
 /** Reviews and the triage pipeline: the strongest coding model. */
