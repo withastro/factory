@@ -3,11 +3,11 @@ import {
 	formatDuration,
 	formatJson,
 	formatTimestamp,
-	initials,
 	relativeTime,
 	truncate,
 } from '../lib/format.ts';
 import type { TimelineItem } from '../lib/timeline.ts';
+import { Avatar } from './Avatar.tsx';
 import {
 	Alert,
 	Chevron,
@@ -147,7 +147,7 @@ function MessageCard(props: { item: Item<'message'>; now: number }) {
 	return (
 		<article class="comment">
 			<header class="comment-head">
-				<span class="avatar">{initials(props.item.author)}</span>
+				<Avatar name={props.item.author} />
 				<span class="actor">{props.item.author}</span>
 				<Time iso={props.item.timestamp} now={props.now} />
 			</header>

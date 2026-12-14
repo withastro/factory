@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import type { SendMessageResult } from '../../../../../../src/agent/dash-contracts.ts';
 import { factory } from '../../../../lib/factory.ts';
 import { decodeParam } from '../../../../lib/format.ts';
+import { displayName } from '../../../../lib/identity.ts';
 
 /**
  * Sends a chat message to the session's agent, signed with the sender's
@@ -18,7 +19,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
 	} | null;
 	const result: SendMessageResult = await factory().sendMessage(id, {
 		body: typeof payload?.body === 'string' ? payload.body : '',
-		author: locals.identity,
+		author: displayName(locals.identity, locals.githubLogin),
 	});
 	return Response.json(result, {
 		status: result.ok ? 202 : statusFor(result.reason),

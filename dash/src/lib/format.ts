@@ -94,6 +94,17 @@ export function initials(name: string | undefined): string {
 	return letters.toUpperCase();
 }
 
+/**
+ * A GitHub avatar for `@login` names (dash messages, comment authors), or
+ * null for anything else, such as an email.
+ */
+export function githubAvatarUrl(name: string | undefined): string | null {
+	const match = /^@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))$/.exec(
+		name?.trim() ?? '',
+	);
+	return match ? `https://github.com/${match[1]}.png?size=40` : null;
+}
+
 /** The JSON block of an event prompt (see `renderEventPrompt`). */
 export function extractEventJson(text: string): unknown {
 	const start = text.indexOf('```json\n');

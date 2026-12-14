@@ -77,6 +77,11 @@ export interface DashApiRpc {
 		id: string,
 		message: { body: string; author: string },
 	): Promise<SendMessageResult>;
+	/**
+	 * The GitHub login for a numeric GitHub user ID (what Cloudflare Access
+	 * reports for GitHub sign-ins), or null if it can't be resolved.
+	 */
+	githubLogin(id: number): Promise<string | null>;
 }
 
 /** Longest chat message the dash accepts. */

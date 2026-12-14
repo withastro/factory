@@ -613,6 +613,9 @@ export function createFixtureFactory(): Fetcher & DashApiRpc {
 				running: summary.status === 'running',
 			};
 		},
+		async githubLogin() {
+			return 'octocat';
+		},
 		async sendMessage(id, message): Promise<SendMessageResult> {
 			const session = store.get(id);
 			if (!session) return { ok: false, reason: 'not-found' };

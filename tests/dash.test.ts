@@ -8,11 +8,17 @@ import {
 	decodeParam,
 	extractEventJson,
 	formatDuration,
+	githubAvatarUrl,
 	initials,
 	relativeTime,
 	sessionPath,
 	subjectKey,
 } from '../dash/src/lib/format.ts';
+import {
+	displayName,
+	githubUserId,
+	readCookie,
+} from '../dash/src/lib/identity.ts';
 import {
 	parseInline,
 	parseMarkdown,
@@ -453,5 +459,55 @@ describe('dash access', () => {
 		expect(
 			isSameOrigin(request('https://factory1.astro.build/dash/s/x/messages')),
 		).toBe(false);
+	});
+});
+
+describe('dash GitHub identity', () => {
+	const identity = {
+		id: 361671,
+		email: 'matthew@example.com',
+		idp: { id: 'x', type: 'github' },
+	};
+
+	it('reads the GitHub user ID from an Access identity', () => {
+		expect(githubUserId(identity, 'matthew@example.com')).toBe(361671);
+	});
+
+	it('ignores other identity providers and mismatched emails', () => {
+		expect(
+			githubUserId(
+				{ ...identity, idp: { type: 'google' } },
+				'matthew@example.com',
+			),
+		).toBeNull();
+		expect(githubUserId(identity, 'someone@example.com')).toBeNull();
+		expect(
+			githubUserId({ ...identity, id: '361671' }, 'matthew@example.com'),
+		).toBeNull();
+		expect(githubUserId(null, 'matthew@example.com')).toBeNull();
+	});
+
+	it('reads a cookie by name', () => {
+		expect(
+			readCookie('a=1; CF_Authorization=tok.en=; b=2', 'CF_Authorization'),
+		).toBe('tok.en=');
+		expect(readCookie('CF_AuthorizationX=1', 'CF_Authorization')).toBeNull();
+		expect(readCookie(null, 'CF_Authorization')).toBeNull();
+	});
+
+	it('shows @login when known, else the email', () => {
+		expect(displayName('matthew@example.com', 'matthewp')).toBe('@matthewp');
+		expect(displayName('matthew@example.com', null)).toBe(
+			'matthew@example.com',
+		);
+	});
+
+	it('makes avatar URLs only for @logins', () => {
+		expect(githubAvatarUrl('@matthewp')).toBe(
+			'https://github.com/matthewp.png?size=40',
+		);
+		expect(githubAvatarUrl('matthew@example.com')).toBeNull();
+		expect(githubAvatarUrl('@bad/../x')).toBeNull();
+		expect(githubAvatarUrl(undefined)).toBeNull();
 	});
 });
