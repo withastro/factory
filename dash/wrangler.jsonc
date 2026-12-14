@@ -17,10 +17,10 @@
 	],
 	"vars": {
 		"CF_ACCESS_TEAM_DOMAIN": "https://cf-astro.cloudflareaccess.com",
-		// The Application Audience (AUD) tag of the Access application that
-		// covers factory1.astro.build/dash*. Until it's set, the dash refuses
-		// every request.
-		"CF_ACCESS_AUD": "<set after creating the Access application>"
+		// The Application Audience (AUD) tag of the "factory1" Access
+		// application covering factory1.astro.build/dash* (policy: GitHub Core
+		// Maintainers).
+		"CF_ACCESS_AUD": "1c67478971f221e3d1ee02e63eb908777ccfce54f0c0e1c143952762084a5d0d"
 	},
 	"services": [
 		{

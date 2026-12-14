@@ -341,7 +341,7 @@ Setup:
 1. In Zero Trust, create a self-hosted Access application for
    `factory1.astro.build/dash*` with a policy allowing the Core team's GitHub
    group, and copy its Application Audience (AUD) tag into `CF_ACCESS_AUD` in
-   `dash/wrangler.jsonc`. Until it's set, the dash refuses every request.
+   `dash/wrangler.jsonc` (done: the "factory1" application).
 2. Deploy the factory Worker first (it defines `DashApi`), then
    `pnpm deploy:dash`. The dash's route takes precedence over the factory's
    custom domain for `/dash*` only.
