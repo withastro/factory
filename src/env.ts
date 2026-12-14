@@ -33,6 +33,11 @@ export interface WorkerEnv
 	GITHUB_REVIEWER_APP_PRIVATE_KEY?: string;
 	GITHUB_AUTHOR_APP_ID?: string;
 	GITHUB_AUTHOR_APP_PRIVATE_KEY?: string;
+	/**
+	 * Token for the user account (`astro-author`) that works in advisories'
+	 * temporary private forks, which GitHub Apps can't access.
+	 */
+	GITHUB_FIX_BOT_TOKEN?: string;
 	/** Bot token for Factory's Discord application. */
 	DISCORD_BOT_TOKEN?: string;
 	AGENT_EVENT_WORKFLOW: Workflow<AgentEvent>;

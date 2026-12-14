@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
 	disclosingText,
+	fixDestination,
 	PUBLIC_FIX_STATES,
 	pullRequestBranch,
+	withCollaborator,
 } from '../src/agent/tools/pull-request-guards.ts';
 
 describe('open_pull_request guards', () => {
@@ -35,5 +37,22 @@ describe('open_pull_request guards', () => {
 		expect(pullRequestBranch('fix-memory-cache')).toBe(
 			'factory/fix-memory-cache',
 		);
+	});
+});
+
+describe('fix destination', () => {
+	it('sends fixes for open advisories to the private fork', () => {
+		expect(fixDestination('triage')).toBe('private-fork');
+		expect(fixDestination('draft')).toBe('private-fork');
+		expect(fixDestination('closed')).toBe('public');
+		expect(fixDestination('published')).toBe('public');
+	});
+
+	it('keeps existing advisory collaborators when adding the fix bot', () => {
+		expect(withCollaborator(['Tibic4'], 'astro-author')).toEqual([
+			'Tibic4',
+			'astro-author',
+		]);
+		expect(withCollaborator(['Astro-Author'], 'astro-author')).toBeNull();
 	});
 });
