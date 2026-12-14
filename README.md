@@ -35,7 +35,7 @@ GitHub webhooks ─→ Hono ingress (signature verification)
                         ├→ AdversaryCoordinator DO (one per PR) ─→ AdversaryWorkflow ─→ BlueTeam / PurpleTeam agents
                         ├→ TriageCoordinator DO (one per issue) ─→ TriageWorkflow ─→ FixVerifier / RetriageJudge agents
                         ├→ AuthorCoordinator DO (one per PR) ─→ AuthorWorkflow ─→ CodeAuthor agent (one conversation per PR)
-                        ├→ AdvisoryCoordinator DO (one per advisory) ─→ AdvisoryWorkflow ─→ AdvisoryTriager agent ─→ Discord
+                        ├→ AgentEventWorkflow (one per event) ─→ Factory agent (one session per advisory) ─→ GitHub + Discord
                         ├→ ReleaseSecurityCoordinator DO (one per PR) ─→ ReleaseSecurityWorkflow ─→ ReleaseSecurityReviewer agent
                         ├→ PrSafetyCoordinator DO (one per PR) ─→ PrSafetyWorkflow ─→ rule signals + PrSafetyReviewer agent ─→ Discord
                         └→ MergeRiskCoordinator DO (one per PR) ─→ MergeRiskWorkflow ─→ MergeRiskAssessor agent ─→ one scored PR comment
@@ -45,7 +45,7 @@ GitHub webhooks ─→ Hono ingress (signature verification)
   → review; `issues.opened|reopened|closed` and human `issue_comment.created`
   → triage; `issues.assigned`, `pull_request.assigned`, and
   `pull_request.review_requested` → [personas](#personas);
-  `repository_advisory.reported` → advisory triage; `pull_request.opened|reopened|synchronize`
+  `repository_advisory.reported` → the [Factory agent](#the-factory-agent-srcagent); `pull_request.opened|reopened|synchronize`
   from non-maintainers and dependency bots → [PR safety](#pr-safety-srcpr-safety); human reviews,
   review comments, comments, and failed checks on Factory pull requests → the
   code author; `check_run.completed` on Factory's own `Factory Review` check
@@ -263,29 +263,91 @@ way a review's verdict is decided from structured findings rather than the
 model's own words. One comment per pull request, found and updated by a
 marker on every re-assessment rather than piling up new ones.
 
-### Advisory triage (`src/advisory/`)
+### The Factory agent (`src/agent/`)
 
-When someone privately reports a vulnerability (`repository_advisory.reported`),
-Factory triages the report and posts the result to a private Discord channel.
-GitHub's API can't comment on an advisory, so Discord is where maintainers read
-it; nothing is ever said to the reporter automatically.
+An experiment in a different shape: instead of a fixed pipeline per
+capability, one general agent receives every event, already categorized, and
+acts on it with tools. Its prompt and skills steer it; workflow code doesn't
+decide what to post. Security advisories are the first (and so far only)
+events routed to it; every other capability works exactly as before.
+- **Categorization** (`categories.ts`): the router labels the event — today
+  `security_advisory` for `repository_advisory.reported` — and the agent
+  receives `Here is an event that is a <category>. Run the appropriate skill on
+  it.` followed by the trimmed event JSON.
+- **Sessions**: one Flue agent instance per subject (`advisory:<repoId>:<ghsa>`),
+  persisted in its Durable Object, so later events continue it with full
+  context: `advisory_comment` (someone replied on the advisory) and
+  `dash_message` (a Core team member wrote from the [dash](#the-dash-dash)).
+- **`AgentEventWorkflow`** (`workflow.ts`): one per event. It checks
+  repository config and the advisory's state before a session starts, posts the
+  Discord announcement, keeps the session index current, dispatches to the
+  agent, waits, and reports a failed run in Discord.
+- **Tools** run in Worker code and are bound to the session's advisory:
+  `get_advisory`, `list_repository_advisories`, `list_advisory_comments`,
+  `comment_on_advisory`, `close_advisory`, `reopen_advisory`, `report_triage`,
+  `notify_maintainers`, and `prepare_workspace`. The sandbox is attached only
+  after `prepare_workspace`, holds no credentials (same clone model as triage),
+  and is torn down when the agent finishes each event.
+- **Replies** (`advisory-watcher.ts`): GitHub sends no webhook for advisory
+  comments, so after Factory comments, an `AdvisoryWatcher` Durable Object
+  checks every 12 hours for 3 days and wakes the session when someone other
+  than a GitHub App comments.
 
-The bundled `skills/advisory-triage/` skill starts from the assumption that the
-report is not a vulnerability and requires proof that it can be exploited in a
-realistic application. The agent works in a credential-free triage sandbox with
-the repository's default branch installed and built (using the `triage`
-section's `installCommand` and `buildCommand`), builds a reproduction, and
-checks the repository's other advisories for duplicates and precedent. It
-doesn't fix anything; when a change is warranted, it writes a fix brief another
-agent can implement, worded as an ordinary bug fix.
+#### Security advisories
 
-In Discord, an announcement is posted when the report arrives and a thread is
-started from it. The thread receives the verdict (`vulnerability`,
-`not-vulnerability`, `duplicate`, or `needs-information`) with the full
-assessment, a draft reply to the reporter, and the fix brief attached, followed
-by the reply inline so it can be copied into the advisory. The announcement is
-edited to show the verdict. Mentions are disabled on every message. The complete
-result is also stored in the `PRIVATE_REPORTS` R2 bucket under `advisories/`.
+When someone privately reports a vulnerability, the bundled
+`skills/security-advisory/` skill drives the agent. It starts from the
+assumption that the report is not a vulnerability and requires proof that it
+can be exploited in a realistic application, builds a reproduction in the
+sandbox, and checks the repository's other advisories for duplicates and
+precedent. Then it acts:
+
+| Verdict             | On the advisory                               |
+| ------------------- | --------------------------------------------- |
+| `not-vulnerability` | Comments with the decision and reason, closes |
+| `duplicate`         | Comments, closes                              |
+| `needs-information` | Comments asking for the specific evidence     |
+| `vulnerability`     | Nothing; a maintainer takes it from the draft |
+
+Replies lead with the decision and don't restate or confirm the reporter's
+finding. If the reporter pushes back on a closed report with something the
+assessment didn't account for, the agent can reopen it — GitHub's API can only
+move a closed report to `draft`, not back to `triage` — at most once per
+session; otherwise it replies once and leaves further pushback to maintainers.
+
+Discord works as before: an announcement when the report arrives and a thread
+started from it, with the verdict, full assessment, reply (marked as posted or
+as a draft), and fix brief, and the announcement edited to show the verdict.
+Later activity — reopening, pushback left to maintainers — is posted to the same
+thread. Mentions are disabled on every message. Each triage is also stored in
+the `PRIVATE_REPORTS` R2 bucket under `advisories/`.
+
+### The dash (`dash/`)
+
+A separate Worker at `factory1.astro.build/dash`, behind Cloudflare Access,
+for the agent's sessions: a Linear-style list of sessions, each session's
+transcript (events, tool calls, replies), and a chat box to steer the agent.
+Messages are signed with the sender's Access identity and reach the agent as
+`dash_message` events; the box is disabled while the agent is working.
+
+The dash holds no credentials. It reaches the factory Worker's `DashApi`
+entrypoint over a service binding (RPC only — it is not on any public route),
+which reads the `SessionIndex` Durable Object and the agent's transcript.
+Like the telemetry dashboard, the Worker verifies the Access JWT itself
+(`cf-access-jwt-assertion` against the team's certs and the application's
+audience) rather than trusting that Access ran.
+
+Setup:
+1. In Zero Trust, create a self-hosted Access application for
+   `factory1.astro.build/dash*` with a policy allowing the Core team's GitHub
+   group, and copy its Application Audience (AUD) tag into `CF_ACCESS_AUD` in
+   `dash/wrangler.jsonc`. Until it's set, the dash refuses every request.
+2. Deploy the factory Worker first (it defines `DashApi`), then
+   `pnpm deploy:dash`. The dash's route takes precedence over the factory's
+   custom domain for `/dash*` only.
+
+Locally, `pnpm dev:dash` with `DASH_DEV_IDENTITY=you@example.com` in
+`dash/.dev.vars` skips Access, but only for requests to `localhost`.
 
 ## Personas
 
@@ -438,8 +500,8 @@ releaseSecurity:
   # thinkingLevel: high # release-security reviewer; default: high
 
 advisories:
-  # enabled: true # triage privately reported advisories (needs Discord; see GitHub App setup)
-  # skill: .agents/skills/advisory-triage # overrides the bundled default skill
+  # enabled: true # let the Factory agent handle privately reported advisories
+  # skill: .agents/skills/security-advisory # overrides the bundled default skill
   # model: cloudflare-ai-gateway/claude-opus-4-6 # default: triage.model
   # thinkingLevel: high # default: high
 
@@ -450,7 +512,7 @@ prSafety:
 ```
 
 Skills resolve as **bundled default, repository override wins**: the factory
-ships generic adversary, review, triage, and advisory triage skills; repository overrides live
+ships generic adversary, review, triage, and security advisory skills; repository overrides live
 under `.agents/skills/`. Blue and purple have separate adversary overrides, so
 implementation guidance does not leak into judging guidance. A purple override
 may add domain-specific criteria but cannot weaken the built-in correctness and safety gate. The
@@ -464,7 +526,8 @@ format.
 
 (The bundled entry file is stored as `skill.md` — Flue's vite plugin treats
 imports literally named `SKILL.md` as packaged skills, and we need the raw
-text; it's seeded into the sandbox as `SKILL.md`.)
+text; it's seeded into the sandbox as `SKILL.md`, or for the Factory agent,
+turned into a Flue skill definition.)
 
 ## Bootstrapping the checkout
 
@@ -645,10 +708,11 @@ Three deliberate design choices:
 - **Permissions**: Contents (read/write — also required by GitHub's
   `resolveReviewThread` mutation), Issues (read/write), Pull requests
   (read/write), Checks (read/write), Actions (read/write — dispatching preview
-  release workflows), Repository security advisories (read).
+  release workflows), Repository security advisories (read/write — the
+  Factory agent comments on, closes, and reopens advisories).
 - **Events**: Pull request, Check run, Issues, Issue comment. The code author
   persona also needs Pull request review, Check suite, and Workflow run.
-  Advisory triage needs Repository advisory.
+  The Factory agent needs Repository advisory.
 - **Webhook URL**: `https://<worker>/channels/github/webhook`.
 - **Secrets** (`wrangler secret put` / `.dev.vars`): `GITHUB_APP_ID`,
   `GITHUB_APP_PRIVATE_KEY` (PKCS#8 — convert with
@@ -661,12 +725,13 @@ Three deliberate design choices:
   `GITHUB_REVIEWER_APP_PRIVATE_KEY`, `GITHUB_AUTHOR_APP_ID`, and
   `GITHUB_AUTHOR_APP_PRIVATE_KEY`.
 
-Advisory triage posts to Discord as a bot. Create a Discord application with
+The Factory agent posts advisory triage to Discord as a bot. Create a Discord application with
 a private bot, add it to the server, and allow it to view, send messages,
 create public threads, send messages in threads, embed links, attach files,
 and read message history in the target channel. Set the channel id as the
 `DISCORD_SECURITY_CHANNEL_ID` variable in `wrangler.jsonc` and the bot token as
-the `DISCORD_BOT_TOKEN` secret. Without both, reported advisories are skipped.
+the `DISCORD_BOT_TOKEN` secret. Without both, the agent still handles
+reported advisories on GitHub but nothing is posted to Discord.
 
 Public and private repositories are both supported. Public repositories get
 an anonymous blobless clone (the triage sandbox holds no credentials at all);
@@ -703,6 +768,7 @@ pnpm exec biome ci . # formatting and linting
 pnpm test         # vitest
 pnpm check:types  # tsc
 pnpm deploy       # vite build && wrangler deploy
+pnpm deploy:dash  # the dash Worker (after the factory Worker)
 ```
 
 `vite build` is mandatory before deploy: the Flue vite plugin compiles each

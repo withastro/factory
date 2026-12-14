@@ -13,6 +13,7 @@
 	},
 	"include": [
 		"src",
+		"dash/src",
 		"tests",
 		"flue.config.ts",
 		"vitest.config.ts",

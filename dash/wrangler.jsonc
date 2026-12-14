@@ -1,0 +1,35 @@
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	// The Factory dash: agent sessions, transcripts, and a chat box. Its own
+	// Worker so Cloudflare Access can scope to /dash on the factory hostname
+	// without touching the webhook endpoint. Routes take precedence over the
+	// factory Worker's custom domain on the same hostname.
+	"name": "factory-dash",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-08-10",
+	"workers_dev": false,
+	"preview_urls": false,
+	"routes": [
+		{
+			"pattern": "factory1.astro.build/dash*",
+			"zone_name": "astro.build"
+		}
+	],
+	"vars": {
+		"CF_ACCESS_TEAM_DOMAIN": "https://cf-astro.cloudflareaccess.com",
+		// The Application Audience (AUD) tag of the Access application that
+		// covers factory1.astro.build/dash*. Until it's set, the dash refuses
+		// every request.
+		"CF_ACCESS_AUD": "<set after creating the Access application>"
+	},
+	"services": [
+		{
+			"binding": "FACTORY",
+			"service": "factory",
+			"entrypoint": "DashApi"
+		}
+	],
+	"observability": {
+		"enabled": true
+	}
+}

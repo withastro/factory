@@ -386,10 +386,10 @@ export interface PreviewReleaseConfig {
 }
 
 /**
- * Triage of privately reported security advisories. On by default; it also
- * needs a Discord destination configured on the Worker, since advisories
- * can't be commented on through GitHub's API. The checkout is prepared with
- * the triage section's install and build commands.
+ * Privately reported security advisories, handled by the Factory agent. On
+ * by default. The agent reports to the Worker's Discord destination when one
+ * is configured. Its checkout is prepared with the triage section's install
+ * and build commands.
  */
 export interface AdvisoriesConfig {
 	enabled: boolean;
