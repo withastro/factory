@@ -11,8 +11,8 @@
 		"dev": "vite dev",
 		"build": "vite build",
 		"deploy": "vite build && wrangler deploy",
-		"dev:dash": "wrangler dev -c dash/wrangler.jsonc",
-		"deploy:dash": "wrangler deploy -c dash/wrangler.jsonc",
+		"dev:dash": "pnpm --filter factory-dash dev",
+		"deploy:dash": "pnpm --filter factory-dash deploy",
 		"cf-typegen": "wrangler types",
 		"check:types": "tsc --noEmit",
 		"test": "vitest run --config vitest.config.ts"

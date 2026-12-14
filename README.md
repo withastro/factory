@@ -324,30 +324,43 @@ the `PRIVATE_REPORTS` R2 bucket under `advisories/`.
 
 ### The dash (`dash/`)
 
-A separate Worker at `factory1.astro.build/dash`, behind Cloudflare Access,
-for the agent's sessions: a Linear-style list of sessions, each session's
-transcript (events, tool calls, replies), and a chat box to steer the agent.
-Messages are signed with the sender's Access identity and reach the agent as
-`dash_message` events; the box is disabled while the agent is working.
+An Astro app (its own pnpm workspace package and Worker) at
+`factory1.astro.build/dash`, behind Cloudflare Access, for the agent's
+sessions: a Linear-style list grouped by status, each session's activity
+timeline (events, thinking, tool calls, replies), and a composer to steer the
+agent. Pages render on the server; the session list and session view are
+Solid islands. Messages are signed with the sender's Access identity and
+reach the agent as `dash_message` events; the composer is disabled while the
+agent is working.
+
+The transcript streams live. `DashApi.fetch` exposes Flue's read-only
+conversation routes for indexed sessions (`view=history` and
+`view=updates`, including SSE), the dash proxies them at
+`/dash/api/conversations/:id`, and the browser follows them with
+`@flue/sdk`'s `observe()`. Writes only go through `DashApi.sendMessage`.
 
 The dash holds no credentials. It reaches the factory Worker's `DashApi`
-entrypoint over a service binding (RPC only — it is not on any public route),
-which reads the `SessionIndex` Durable Object and the agent's transcript.
-Like the telemetry dashboard, the Worker verifies the Access JWT itself
+entrypoint over a service binding (not on any public route). Like the
+telemetry dashboard, it verifies the Access JWT itself
 (`cf-access-jwt-assertion` against the team's certs and the application's
-audience) rather than trusting that Access ran.
+audience) rather than trusting that Access ran. Its CSP is hash-based,
+including a hash for Solid's inline hydration script (see
+`dash/astro.config.mjs`).
 
 Setup:
 1. In Zero Trust, create a self-hosted Access application for
    `factory1.astro.build/dash*` with a policy allowing the Core team's GitHub
    group, and copy its Application Audience (AUD) tag into `CF_ACCESS_AUD` in
-   `dash/wrangler.jsonc` (done: the "factory1" application).
+   `dash/cloudflare.config.ts` (done: the "factory1" application).
 2. Deploy the factory Worker first (it defines `DashApi`), then
-   `pnpm run deploy:dash`. The dash's route takes precedence over the factory's
-   custom domain for `/dash*` only.
+   `pnpm run deploy:dash` (`cf deploy`). The dash's route takes precedence over
+   the factory's custom domain for `/dash*` only.
 
-Locally, `pnpm dev:dash` with `DASH_DEV_IDENTITY=you@example.com` in
-`dash/.dev.vars` skips Access, but only for requests to `localhost`.
+Locally, `DASH_DEV_IDENTITY=you@example.com pnpm dev:dash` skips Access (for
+`localhost` requests only) and serves scripted fixtures instead of the
+factory (`dash/src/lib/fixtures.ts`): finished, failed, and live-streaming
+sessions, and a scripted reply to anything you send. Local dev never touches
+production sessions.
 
 ## Personas
 

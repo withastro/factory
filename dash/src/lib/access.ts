@@ -95,7 +95,7 @@ export function devIdentity(
 }
 
 /**
- * Form posts must come from the dash itself. Access's cookie would ride
+ * Writes must come from the dash itself. Access's cookie would ride
  * along on a cross-site form post, so the Origin header is checked too.
  */
 export function isSameOrigin(request: Request): boolean {
