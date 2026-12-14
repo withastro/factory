@@ -30,3 +30,10 @@ triage:
   autoPrOnFix: true
   model: cloudflare-ai-gateway/claude-opus-5-5
   verificationModel: cloudflare-ai-gateway/claude-sonnet-5-5
+
+# Off while probing the repository advisory comments API with test reports
+# filed against this repository, so they don't run the advisory pipeline or
+# post to the security Discord channel. Advisory triage is moving to the new
+# agent path; re-enable it (or route it there) once that lands.
+advisories:
+  enabled: false
