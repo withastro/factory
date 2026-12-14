@@ -11,6 +11,8 @@
 		"dev": "vite dev",
 		"build": "vite build",
 		"deploy": "vite build && wrangler deploy",
+		"dev:dash": "wrangler dev -c dash/wrangler.jsonc",
+		"deploy:dash": "wrangler deploy -c dash/wrangler.jsonc",
 		"cf-typegen": "wrangler types",
 		"check:types": "tsc --noEmit",
 		"test": "vitest run --config vitest.config.ts"
@@ -23,6 +25,7 @@
 		"@flue/github": "^2.3.0",
 		"@flue/runtime": "^2.3.0",
 		"hono": "4.12.32",
+		"jose": "^6.3.1",
 		"js-yaml": "^5.2.3",
 		"just-bash": "^3.2.0",
 		"octokit": "^5.0.5",

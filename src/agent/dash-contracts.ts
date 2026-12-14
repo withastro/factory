@@ -1,0 +1,83 @@
+/**
+ * Shapes shared between the factory Worker's `DashApi` RPC entrypoint and the
+ * dash Worker that calls it over a service binding. Plain data only, with no
+ * imports, so the dash can depend on this file without pulling in the
+ * factory's runtime.
+ */
+
+export type SessionStatus = 'running' | 'idle' | 'failed';
+
+export interface SessionSummary {
+	id: string;
+	/** The category of the event that started the session. */
+	category: string;
+	/** The category of the most recent event. */
+	lastCategory: string;
+	/** `owner/repo`. */
+	repository: string;
+	/** For example `advisory GHSA-xxxx-xxxx-xxxx`. */
+	subject: string;
+	title: string;
+	url: string | null;
+	status: SessionStatus;
+	/** Why the last event failed, when it did. */
+	statusDetail: string | null;
+	createdAt: string;
+	updatedAt: string;
+}
+
+/** A Flue conversation snapshot, passed through as the runtime returns it. */
+export interface SessionTranscript {
+	messages: TranscriptMessage[];
+	settlements: Array<{ submissionId: string; outcome: string }>;
+}
+
+export interface TranscriptMessage {
+	id: string;
+	role: 'user' | 'assistant' | 'system';
+	purpose?: string;
+	display?: 'visible' | 'hidden' | 'diagnostic';
+	submissionId?: string;
+	timestamp?: string;
+	signal?: { tagName?: string; attributes?: Record<string, string> };
+	settlement?: { outcome: 'failed' | 'aborted' };
+	parts: TranscriptPart[];
+}
+
+export type TranscriptPart =
+	| { type: 'text'; text: string; state?: string }
+	| { type: 'reasoning'; text: string; state?: string }
+	| {
+			type: 'dynamic-tool';
+			toolName: string;
+			toolCallId: string;
+			state: string;
+			input?: unknown;
+			output?: unknown;
+			errorText?: string;
+	  }
+	| { type: string; [key: string]: unknown };
+
+export interface SessionDetail {
+	session: SessionSummary;
+	transcript: SessionTranscript | null;
+	/** True while an event or message is still being processed. */
+	running: boolean;
+}
+
+export type SendMessageResult =
+	| { ok: true }
+	| { ok: false; reason: 'not-found' | 'running' | 'empty' | 'too-long' };
+
+/** The RPC surface of the factory Worker's `DashApi` entrypoint. */
+export interface DashApiRpc {
+	listSessions(): Promise<SessionSummary[]>;
+	getSession(id: string): Promise<SessionDetail | null>;
+	sendMessage(
+		id: string,
+		message: { body: string; author: string },
+	): Promise<SendMessageResult>;
+}
+
+/** Longest chat message the dash accepts. */
+export const MAX_DASH_MESSAGE_LENGTH = 20_000;

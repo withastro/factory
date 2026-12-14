@@ -4,8 +4,11 @@
  * A short announcement goes to the channel when the report arrives, and a
  * thread is started from it. The triage lands in the thread: a summary with
  * the full assessment, reporter reply, and fix brief attached as files, then
- * the reporter reply inline so a maintainer can copy it into the advisory.
- * When triage finishes, the announcement is edited to show the verdict.
+ * the reporter reply inline. When the agent already posted the reply on the
+ * advisory (and maybe closed it), the thread says so; otherwise the reply is
+ * a draft for a maintainer to post. When triage finishes, the announcement is
+ * edited to show the verdict. Later activity — a reporter's pushback, a
+ * reopened advisory — is posted to the same thread as short notes.
  *
  * Report text is untrusted. It's quoted, truncated, and stripped of anything
  * that could break out of the formatting; the client disables mentions.
@@ -40,6 +43,7 @@ export type AnnouncementStatus =
 	| {
 			kind: 'triaged';
 			result: Pick<AdvisoryTriageResult, 'verdict' | 'confidence' | 'isBug'>;
+			actions?: AdvisoryActions;
 	  }
 	| { kind: 'failed' };
 
@@ -69,7 +73,8 @@ function formatStatusLine(status: AnnouncementStatus): string {
 		case 'triaged': {
 			const { verdict, confidence, isBug } = status.result;
 			const bug = verdict !== 'vulnerability' && isBug ? ' · real bug' : '';
-			return `${VERDICT_ICONS[verdict]} Triage: **${VERDICT_LABELS[verdict]}** (${confidence} confidence${bug}). Details in the thread.`;
+			const closed = status.actions?.closed ? ' Closed on GitHub.' : '';
+			return `${VERDICT_ICONS[verdict]} Triage: **${VERDICT_LABELS[verdict]}** (${confidence} confidence${bug}).${closed} Details in the thread.`;
 		}
 	}
 }
@@ -81,17 +86,29 @@ export function formatThreadName(advisory: AdvisorySnapshot): string {
 	);
 }
 
+/** What the agent already did on the advisory before reporting. */
+export interface AdvisoryActions {
+	/** The reporter reply was posted as a comment on the advisory. */
+	commented: boolean;
+	/** The advisory was closed. */
+	closed: boolean;
+}
+
 export interface TriageMessages {
 	/** The first thread message, carrying the attachments. */
 	summary: { content: string; files: DiscordFile[] };
-	/** Follow-up thread messages: the reporter reply, ready to copy. */
+	/** Follow-up thread messages: the reporter reply. */
 	followUps: string[];
 }
 
 export function formatTriageMessages(
 	advisory: AdvisorySnapshot,
 	result: AdvisoryTriageResult,
+	actions: AdvisoryActions = { commented: false, closed: false },
 ): TriageMessages {
+	const replyLine = actions.commented
+		? `Attached: the full assessment${result.fixBrief ? ', a fix brief for an agent to implement' : ''}, and the reply. Factory posted the reply below on the [advisory](<${advisory.url}>)${actions.closed ? ' and closed it' : ''}.`
+		: `Attached: the full assessment${result.fixBrief ? ', a fix brief for an agent to implement' : ''}, and the draft reply. The reply follows below. Review it before posting it on the [advisory](<${advisory.url}>).`;
 	const facts = [
 		`${VERDICT_ICONS[result.verdict]} **${VERDICT_LABELS[result.verdict]}** · ${result.confidence} confidence`,
 		`**${truncate(plain(result.title), 200)}**`,
@@ -117,7 +134,7 @@ export function formatTriageMessages(
 					.join(', ')}`
 			: undefined,
 		'',
-		`Attached: the full assessment${result.fixBrief ? ', a fix brief for an agent to implement' : ''}, and the draft reply. The reply follows below. Review it before posting it on the [advisory](<${advisory.url}>).`,
+		replyLine,
 	].filter((line): line is string => line !== undefined);
 
 	const files: DiscordFile[] = [
@@ -140,10 +157,23 @@ export function formatTriageMessages(
 			files,
 		},
 		followUps: [
-			'**Draft reply to the reporter**',
+			actions.commented
+				? '**Reply posted to the reporter**'
+				: '**Draft reply to the reporter**',
 			...splitMessage(result.reporterReply),
 		],
 	};
+}
+
+/**
+ * A short note in the advisory's thread from the agent, for activity after
+ * the triage: a reporter replied, the advisory was reopened, a maintainer
+ * asked for something. The agent writes the text; it's not reporter input,
+ * but it can quote some, so it's capped in length and the client keeps
+ * mentions disabled.
+ */
+export function formatThreadNote(text: string): string[] {
+	return splitMessage(`🤖 ${truncate(text.trim(), 6_000)}`);
 }
 
 export function formatFailureMessage(reason: string): string {

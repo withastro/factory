@@ -5,7 +5,7 @@ import {
 	adversaryWorkflowParamsSchema,
 } from '../adversary/contracts.ts';
 import { matchesAdversaryTrigger } from '../adversary/setup.ts';
-import { advisoryCoordinatorKey } from '../advisory/contracts.ts';
+import { startAgentEvent } from '../agent/start.ts';
 import {
 	type AuthorWorkflowParams,
 	authorCoordinatorKey,
@@ -89,15 +89,14 @@ export const githubChannel = createGitHubChannel<AppHonoEnv>({
 					...admission,
 				});
 			}
-			case 'advisory': {
-				const coordinator = c.env.ADVISORY_COORDINATOR.getByName(
-					advisoryCoordinatorKey(dispatch.params),
-				);
-				const admission = await coordinator.enqueue(dispatch.params);
-				logAdmitted(delivery, 'advisory', admission.disposition);
+			case 'agent': {
+				const admission = await startAgentEvent(c.env, dispatch.event);
+				logAdmitted(delivery, 'agent', admission.disposition);
 				return Response.json({
 					accepted: true,
-					capability: 'advisory',
+					capability: 'agent',
+					category: dispatch.event.category,
+					sessionId: dispatch.event.sessionId,
 					...admission,
 				});
 			}
@@ -613,10 +612,11 @@ function routedTarget(dispatch: Dispatch): Record<string, unknown> {
 				issueNumber: dispatch.params.issueNumber,
 				issueAction: dispatch.params.issueAction,
 			};
-		case 'advisory':
+		case 'agent':
 			return {
-				repo: `${dispatch.params.owner}/${dispatch.params.repo}`,
-				ghsaId: dispatch.params.ghsaId,
+				repo: `${dispatch.event.owner}/${dispatch.event.repo}`,
+				category: dispatch.event.category,
+				sessionId: dispatch.event.sessionId,
 			};
 		case 'pr-safety':
 			return {
@@ -655,7 +655,7 @@ function logAdmitted(
 	capability:
 		| 'review'
 		| 'triage'
-		| 'advisory'
+		| 'agent'
 		| 'release-security'
 		| 'pr-safety'
 		| 'adversary'

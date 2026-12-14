@@ -71,7 +71,8 @@ export interface WorkspaceSetup {
 	repo: string;
 	defaultBranch: string;
 	fixBranch: string;
-	skill: SkillSnapshot;
+	/** Seeded into the checkout as a workspace skill; omit for agents that mount their skill another way. */
+	skill?: SkillSnapshot;
 	/**
 	 * Contents-read installation token; required for private repositories.
 	 * Used once during clone via `http.extraHeader` and never persisted.
@@ -165,10 +166,13 @@ export async function setupTriageWorkspace(
 	);
 
 	// Keep pipeline scratch out of git without touching tracked files.
-	const excludes = [...GIT_EXCLUDES, `/${setup.skill.directory}/`].join('\n');
+	const excludes = [
+		...GIT_EXCLUDES,
+		...(setup.skill ? [`/${setup.skill.directory}/`] : []),
+	].join('\n');
 	await sandbox.writeFile(`${REPO_DIR}/.git/info/exclude`, `${excludes}\n`);
 
-	await mountTriageSkill(sandbox, setup.skill);
+	if (setup.skill) await mountTriageSkill(sandbox, setup.skill);
 }
 
 export async function mountTriageSkill(

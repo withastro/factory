@@ -73,8 +73,12 @@
 				"class_name": "Sandbox"
 			},
 			{
-				"name": "ADVISORY_COORDINATOR",
-				"class_name": "AdvisoryCoordinator"
+				"name": "SESSION_INDEX",
+				"class_name": "SessionIndex"
+			},
+			{
+				"name": "ADVISORY_WATCHER",
+				"class_name": "AdvisoryWatcher"
 			},
 			{
 				"name": "PR_SAFETY_COORDINATOR",
@@ -117,9 +121,9 @@
 			"class_name": "ReleaseSecurityWorkflow"
 		},
 		{
-			"name": "factory-advisory",
-			"binding": "ADVISORY_WORKFLOW",
-			"class_name": "AdvisoryWorkflow"
+			"name": "factory-agent-event",
+			"binding": "AGENT_EVENT_WORKFLOW",
+			"class_name": "AgentEventWorkflow"
 		},
 		{
 			"name": "factory-pr-safety",
@@ -206,6 +210,15 @@
 				"FlueMergeRiskAssessorAgent",
 				"MergeRiskCoordinator"
 			]
+		},
+		{
+			"tag": "v11",
+			"new_sqlite_classes": [
+				"FlueFactoryAgent",
+				"SessionIndex",
+				"AdvisoryWatcher"
+			],
+			"deleted_classes": ["FlueAdvisoryTriagerAgent", "AdvisoryCoordinator"]
 		}
 	]
 }
