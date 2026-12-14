@@ -12,7 +12,7 @@ import {
 import {
 	listKnownAdvisories,
 	renderAdvisoryMarkdown,
-	renderKnownAdvisories,
+	renderAdvisorySummaries,
 	toAdvisorySnapshot,
 } from '../src/advisory/github.ts';
 import { skillDefinitionFromSnapshot } from '../src/agent/skill-definition.ts';
@@ -97,44 +97,74 @@ describe('advisory snapshots', () => {
 		expect(markdown).toContain('Steps to reproduce…');
 	});
 
-	it('truncates long descriptions in known advisories', () => {
-		const known = JSON.parse(
-			renderKnownAdvisories([{ ...advisory, description: 'x'.repeat(5_000) }]),
+	it('summarizes known advisories without descriptions', () => {
+		const [summary] = JSON.parse(
+			renderAdvisorySummaries([
+				{ ...advisory, description: 'x'.repeat(5_000) },
+			]),
 		);
-		expect(known[0].description).toHaveLength(4_000 + '\n[truncated]'.length);
+		expect(summary).not.toHaveProperty('description');
+		expect(summary).toMatchObject({
+			ghsaId: 'GHSA-ff38-p3qj-4pmf',
+			packages: ['@astrojs/prism'],
+		});
 	});
 
-	it('lists every other advisory across pages', async () => {
+	it('follows cursor pages and drops duplicates and the current advisory', async () => {
 		const page = (count: number, offset: number) =>
 			Array.from({ length: count }, (_, index) => ({
 				...rawAdvisory,
 				ghsa_id: `GHSA-${String(offset + index).padStart(4, '0')}-aaaa-bbbb`,
 			}));
-		const request = vi
-			.fn()
-			.mockResolvedValueOnce({
-				data: [
-					...page(99, 0),
-					{ ...rawAdvisory, ghsa_id: 'GHSA-ff38-p3qj-4pmf' },
-				],
-			})
-			.mockResolvedValueOnce({ data: page(3, 100) });
+		const first = [
+			...page(99, 0),
+			{ ...rawAdvisory, ghsa_id: 'GHSA-ff38-p3qj-4pmf' },
+		];
+		const iterator = vi.fn(async function* (_route: string, _params: unknown) {
+			yield { data: first };
+			// A repeated cursor must not duplicate entries.
+			yield { data: first };
+			yield { data: page(3, 100) };
+		});
 		const known = await listKnownAdvisories(
-			{ request } as unknown as InstallationClient,
+			{ paginate: { iterator } } as unknown as InstallationClient,
 			'withastro',
 			'astro',
 			'GHSA-ff38-p3qj-4pmf',
 		);
-		expect(request).toHaveBeenCalledTimes(2);
-		expect(request.mock.calls[0]?.[1]).toMatchObject({
+		expect(iterator.mock.calls[0]?.[1]).toEqual({
+			owner: 'withastro',
+			repo: 'astro',
 			per_page: 100,
-			page: 1,
 		});
-		expect(request.mock.calls[0]?.[1]).not.toHaveProperty('state');
 		expect(known).toHaveLength(102);
+		expect(new Set(known.map((entry) => entry.ghsaId)).size).toBe(102);
 		expect(known.some((entry) => entry.ghsaId === 'GHSA-ff38-p3qj-4pmf')).toBe(
 			false,
 		);
+	});
+
+	it('stops after the page limit', async () => {
+		let next = 0;
+		const iterator = vi.fn(async function* () {
+			while (true) {
+				yield {
+					data: [
+						{
+							...rawAdvisory,
+							ghsa_id: `GHSA-${String(next++).padStart(4, '0')}-aaaa-bbbb`,
+						},
+					],
+				};
+			}
+		});
+		const known = await listKnownAdvisories(
+			{ paginate: { iterator } } as unknown as InstallationClient,
+			'withastro',
+			'astro',
+			'GHSA-ff38-p3qj-4pmf',
+		);
+		expect(known).toHaveLength(10);
 	});
 });
 

@@ -33,7 +33,7 @@ The burden of proof is on the report. It has to show that an attacker can cause 
 
 - The event itself carries the report as submitted: summary, description, claimed severity, affected packages and versions.
 - `get_advisory` — the advisory's current state and full text. Use it to check the report hasn't already been closed or published by a maintainer before you act.
-- `list_repository_advisories` — every other advisory on this repository that Factory can see (published, draft, triage, and closed), with summaries, states, affected packages, and links. Use it to find duplicates and precedent.
+- `list_repository_advisories` — every other advisory on this repository that Factory can see (published, draft, triage, and closed), one line each: summary, state, severity, CWEs, packages, dates. Use it to find duplicates and precedent, then read the likely matches in full with `get_advisory`.
 - `list_advisory_comments` — the discussion on the advisory, including comments from maintainers. Read it before you act: if a maintainer has already responded or taken over, don't contradict them — report to Discord and stop.
 - `prepare_workspace` — clones the repository's default branch into your sandbox, installs dependencies, and builds it. Until you call it you have no checkout. Call it once, before you read code or reproduce; it takes a few minutes.
 - `comment_on_advisory`, `close_advisory`, `reopen_advisory` — act on the advisory.

@@ -17,7 +17,7 @@ import {
 	listKnownAdvisories,
 	loadAdvisory,
 	renderAdvisoryMarkdown,
-	renderKnownAdvisories,
+	renderAdvisorySummaries,
 	setAdvisoryState,
 } from '../../advisory/github.ts';
 import { storePrivateAdvisoryReport } from '../../advisory/report-store.ts';
@@ -115,9 +115,9 @@ export function useAdvisoryTools(
 
 	useTool({
 		name: 'list_repository_advisories',
-		description: `List every other security advisory on ${owner}/${repo} that Factory can see (published, draft, triage, and closed), for duplicate and precedent checks.`,
+		description: `List every other security advisory on ${owner}/${repo} that Factory can see (published, draft, triage, and closed) as one-line summaries, for duplicate and precedent checks. Read any of them in full with get_advisory.`,
 		async run() {
-			return renderKnownAdvisories(
+			return renderAdvisorySummaries(
 				await listKnownAdvisories(await github(), owner, repo, ghsaId),
 			);
 		},

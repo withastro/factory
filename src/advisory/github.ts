@@ -11,8 +11,6 @@
 import * as v from 'valibot';
 import type { InstallationClient } from '../github/client.ts';
 
-/** Known-advisory descriptions are cut to this many characters. */
-const KNOWN_DESCRIPTION_LIMIT = 4_000;
 const MAX_ADVISORY_PAGES = 10;
 
 const nullableString = v.nullish(v.string());
@@ -119,28 +117,59 @@ export async function loadAdvisory(
  * except `excludeGhsaId`. Published, draft, triage, and closed advisories all
  * matter: a closed one records how maintainers already decided a similar
  * report.
+ *
+ * This endpoint pages with cursors in the `Link` header and ignores `page`,
+ * so it's read with Octokit's paginator (deduplicated, in case a cursor
+ * repeats).
  */
 export async function listKnownAdvisories(
-	client: InstallationClient,
+	client: Pick<InstallationClient, 'paginate'>,
 	owner: string,
 	repo: string,
 	excludeGhsaId: string,
 ): Promise<AdvisorySnapshot[]> {
-	const advisories: AdvisorySnapshot[] = [];
-	for (let page = 1; page <= MAX_ADVISORY_PAGES; page += 1) {
-		const response = await client.request(
-			'GET /repos/{owner}/{repo}/security-advisories',
-			{ owner, repo, per_page: 100, page },
-		);
-		const batch = response.data as unknown[];
-		for (const raw of batch) {
+	const advisories = new Map<string, AdvisorySnapshot>();
+	let pages = 0;
+	for await (const response of client.paginate.iterator(
+		'GET /repos/{owner}/{repo}/security-advisories',
+		{ owner, repo, per_page: 100 },
+	)) {
+		for (const raw of response.data as unknown[]) {
 			const advisory = toAdvisorySnapshot(raw);
-			if (advisory.ghsaId !== excludeGhsaId) advisories.push(advisory);
+			if (advisory.ghsaId !== excludeGhsaId) {
+				advisories.set(advisory.ghsaId, advisory);
+			}
 		}
-		if (batch.length < 100) return advisories;
+		pages += 1;
+		// Plenty for duplicate checks; the agent is told the list is partial.
+		if (pages >= MAX_ADVISORY_PAGES) break;
 	}
-	// Plenty for duplicate checks; the agent is told the list is partial.
-	return advisories;
+	return [...advisories.values()];
+}
+
+/**
+ * One line of facts per advisory, without descriptions, so the whole list
+ * fits comfortably in the agent's context. Full text is one `get_advisory`
+ * call away.
+ */
+export function renderAdvisorySummaries(
+	advisories: readonly AdvisorySnapshot[],
+): string {
+	return `${JSON.stringify(
+		advisories.map((advisory) => ({
+			ghsaId: advisory.ghsaId,
+			state: advisory.withdrawnAt ? 'withdrawn' : advisory.state,
+			summary: truncateText(advisory.summary, 300),
+			severity: advisory.severity,
+			cweIds: advisory.cweIds,
+			packages: advisory.packages
+				.map((entry) => entry.name)
+				.filter((name): name is string => Boolean(name)),
+			createdAt: advisory.createdAt,
+			closedAt: advisory.closedAt,
+			publishedAt: advisory.publishedAt,
+		})),
+	)}\n`;
 }
 
 /** The reported advisory as Markdown, for the agent to read. */
@@ -177,31 +206,6 @@ export function renderAdvisoryMarkdown(advisory: AdvisorySnapshot): string {
 	].join('\n');
 }
 
-/** Compact records of the repository's other advisories. */
-export function renderKnownAdvisories(
-	advisories: readonly AdvisorySnapshot[],
-): string {
-	return `${JSON.stringify(
-		advisories.map((advisory) => ({
-			ghsaId: advisory.ghsaId,
-			url: advisory.url,
-			state: advisory.state,
-			summary: advisory.summary,
-			severity: advisory.severity,
-			cveId: advisory.cveId,
-			cweIds: advisory.cweIds,
-			createdAt: advisory.createdAt,
-			publishedAt: advisory.publishedAt,
-			closedAt: advisory.closedAt,
-			withdrawnAt: advisory.withdrawnAt,
-			packages: advisory.packages,
-			description: truncateText(advisory.description, KNOWN_DESCRIPTION_LIMIT),
-		})),
-		null,
-		2,
-	)}\n`;
-}
-
 function truncateText(text: string, max: number): string {
 	return text.length <= max ? text : `${text.slice(0, max)}\n[truncated]`;
 }
@@ -236,13 +240,15 @@ export function toAdvisoryComment(raw: unknown): AdvisoryComment {
 		author: login,
 		authorIsBot:
 			comment.user?.type === 'Bot' || (login?.endsWith('[bot]') ?? false),
-		body: comment.body ?? '',
+		body: truncateText(comment.body ?? '', MAX_COMMENT_LENGTH),
 		url: comment.html_url ?? null,
 		createdAt: comment.created_at,
 	};
 }
 
 const MAX_COMMENT_PAGES = 10;
+/** Comment bodies are cut to this many characters before the agent sees them. */
+const MAX_COMMENT_LENGTH = 20_000;
 
 /**
  * Every comment on the advisory, oldest first. Reading internal comments
