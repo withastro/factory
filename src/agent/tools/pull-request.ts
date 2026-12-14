@@ -108,6 +108,8 @@ export function usePullRequestTools(
 		main: InstallationClient,
 		signal: AbortSignal | undefined,
 	): Promise<Target> => {
+		// A classic token with the `repo` scope: GitHub refuses fine-grained
+		// tokens (like GitHub Apps) on temporary private forks.
 		const token = workerEnv.GITHUB_FIX_BOT_TOKEN;
 		if (!token) {
 			throw new Error(
@@ -164,7 +166,7 @@ export function usePullRequestTools(
 			} catch (error) {
 				if (Date.now() > deadline || signal?.aborted) {
 					throw new Error(
-						`${FIX_BOT_LOGIN} can't reach the private fork ${forkName} (${errorMessage(error)}). GitHub creates forks asynchronously, and the token may lack access. Tell the maintainer.`,
+						`${FIX_BOT_LOGIN} can't reach the private fork ${forkName} (${errorMessage(error)}), although Factory added it as a collaborator on the advisory. ${FIX_BOT_LOGIN} is a user account, not a GitHub App, so the App installation isn't involved. The likely cause is GITHUB_FIX_BOT_TOKEN: it must be a classic token with the \`repo\` scope, because GitHub refuses fine-grained tokens on temporary private forks. Tell the maintainer exactly this, without guessing at other causes.`,
 					);
 				}
 				await new Promise((resolve) => setTimeout(resolve, FORK_POLL_MS));

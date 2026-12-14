@@ -35,7 +35,8 @@ export interface WorkerEnv
 	GITHUB_AUTHOR_APP_PRIVATE_KEY?: string;
 	/**
 	 * Token for the user account (`astro-author`) that works in advisories'
-	 * temporary private forks, which GitHub Apps can't access.
+	 * temporary private forks, which GitHub Apps can't access. A classic
+	 * token with the `repo` scope: fine-grained tokens are refused there too.
 	 */
 	GITHUB_FIX_BOT_TOKEN?: string;
 	/** Bot token for Factory's Discord application. */

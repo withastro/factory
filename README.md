@@ -300,8 +300,9 @@ events routed to it; every other capability works exactly as before.
     advisory's temporary private fork. GitHub Apps can't access those forks,
     so the App starts the fork if needed and adds the `astro-author` user as
     an advisory collaborator, and the push and PR go through that user's
-    token (`GITHUB_FIX_BOT_TOKEN`, a fine-grained token on withastro with
-    Contents and Pull requests read/write). The branch and commit message
+    token (`GITHUB_FIX_BOT_TOKEN`). It must be a **classic** token with the
+    `repo` scope: GitHub refuses fine-grained tokens on temporary private
+    forks, even approved ones owned by withastro, just as it refuses Apps. The branch and commit message
     still must not mention the advisory: they become public when it merges.
 - **Replies** (`advisory-watcher.ts`): GitHub sends no webhook for advisory
   comments, so after Factory comments, an `AdvisoryWatcher` Durable Object
