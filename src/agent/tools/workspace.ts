@@ -35,6 +35,10 @@ function workBranch(sessionId: string): string {
 
 export interface Workspace {
 	ready: boolean;
+	/** The session's sandbox, for Worker code that acts on the checkout. */
+	sandbox(): ReturnType<typeof getTriageSandbox>;
+	/** Whether the checkout is still there (the container can be replaced). */
+	hasCheckout(): Promise<boolean>;
 	/** Tear the sandbox down; the next `prepare_workspace` starts fresh. */
 	release(): Promise<void>;
 }
@@ -134,6 +138,11 @@ export function useWorkspace(input: FactoryAgentInput): Workspace {
 
 	return {
 		ready,
+		sandbox,
+		async hasCheckout() {
+			const result = await sandbox().exec(`test -d ${REPO_DIR}/.git`);
+			return result.exitCode === 0;
+		},
 		async release() {
 			if (!ready) return;
 			await destroyTriageSandbox(sandbox());
