@@ -26,3 +26,28 @@ export function disclosingText(
 export function pullRequestBranch(slug: string): string {
 	return `factory/${slug}`;
 }
+
+/**
+ * Where a fix goes, decided by the advisory's state, never by the agent:
+ * public for a closed or published advisory, the advisory's temporary
+ * private fork while it's in triage or draft.
+ */
+export type FixDestination = 'public' | 'private-fork';
+
+export function fixDestination(state: string): FixDestination {
+	return PUBLIC_FIX_STATES.has(state) ? 'public' : 'private-fork';
+}
+
+/**
+ * The advisory's collaborating users with `login` added. GitHub replaces the
+ * whole list on update, so existing collaborators must be kept. Returns null
+ * when `login` is already there.
+ */
+export function withCollaborator(
+	existing: readonly string[],
+	login: string,
+): string[] | null {
+	const lower = login.toLowerCase();
+	if (existing.some((user) => user.toLowerCase() === lower)) return null;
+	return [...existing, login];
+}
