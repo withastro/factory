@@ -1,7 +1,4 @@
-import type {
-	AdvisoryTriageResult,
-	AdvisoryWorkflowParams,
-} from './contracts.ts';
+import type { AdvisoryTriageResult } from './contracts.ts';
 import type { AdvisorySnapshot } from './github.ts';
 
 /**
@@ -11,11 +8,11 @@ import type { AdvisorySnapshot } from './github.ts';
  */
 export async function storePrivateAdvisoryReport(
 	bucket: R2Bucket,
-	input: AdvisoryWorkflowParams,
+	input: { owner: string; repo: string; ghsaId: string; reportId: string },
 	advisory: AdvisorySnapshot,
 	result: AdvisoryTriageResult,
 ): Promise<string> {
-	const key = `advisories/${input.owner}/${input.repo}/${input.ghsaId}/${input.deliveryId}.json`;
+	const key = `advisories/${input.owner}/${input.repo}/${input.ghsaId}/${input.reportId}.json`;
 	await bucket.put(
 		key,
 		JSON.stringify(
@@ -26,7 +23,7 @@ export async function storePrivateAdvisoryReport(
 		{
 			httpMetadata: { contentType: 'application/json; charset=utf-8' },
 			customMetadata: {
-				deliveryId: input.deliveryId,
+				reportId: input.reportId,
 				ghsaId: input.ghsaId,
 				verdict: result.verdict,
 				confidence: result.confidence,

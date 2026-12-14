@@ -1,8 +1,9 @@
 import type { Sandbox } from '@cloudflare/sandbox';
 import type { AdversaryWorkflowParams } from './adversary/contracts.ts';
 import type { AdversaryCoordinator } from './adversary/coordinator.ts';
-import type { AdvisoryWorkflowParams } from './advisory/contracts.ts';
-import type { AdvisoryCoordinator } from './advisory/coordinator.ts';
+import type { AdvisoryWatcher } from './agent/advisory-watcher.ts';
+import type { AgentEvent } from './agent/contracts.ts';
+import type { SessionIndex } from './agent/session-index.ts';
 import type { AuthorWorkflowParams } from './author/contracts.ts';
 import type { AuthorCoordinator } from './author/coordinator.ts';
 import type { MergeRiskWorkflowParams } from './merge-risk/contracts.ts';
@@ -34,8 +35,9 @@ export interface WorkerEnv
 	GITHUB_AUTHOR_APP_PRIVATE_KEY?: string;
 	/** Bot token for Factory's Discord application. */
 	DISCORD_BOT_TOKEN?: string;
-	ADVISORY_COORDINATOR: DurableObjectNamespace<AdvisoryCoordinator>;
-	ADVISORY_WORKFLOW: Workflow<AdvisoryWorkflowParams>;
+	AGENT_EVENT_WORKFLOW: Workflow<AgentEvent>;
+	ADVISORY_WATCHER: DurableObjectNamespace<AdvisoryWatcher>;
+	SESSION_INDEX: DurableObjectNamespace<SessionIndex>;
 	ADVERSARY_COORDINATOR: DurableObjectNamespace<AdversaryCoordinator>;
 	ADVERSARY_SANDBOX: DurableObjectNamespace<Sandbox>;
 	ADVERSARY_WORKFLOW: Workflow<AdversaryWorkflowParams>;

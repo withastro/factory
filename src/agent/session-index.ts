@@ -1,0 +1,149 @@
+import { DurableObject } from 'cloudflare:workers';
+import type { DiscordThread, SessionTarget } from './contracts.ts';
+import type { SessionStatus, SessionSummary } from './dash-contracts.ts';
+
+/**
+ * The list of agent sessions, for the dash. One instance (`global`) holds a
+ * row per session. The sessions themselves — transcripts, state — live in
+ * each agent's own Durable Object; this is only the index, plus the few
+ * facts the dash and the event workflow need without opening a session.
+ */
+export class SessionIndex extends DurableObject {
+	private readonly sql: SqlStorage;
+
+	constructor(ctx: DurableObjectState, env: Env) {
+		super(ctx, env);
+		this.sql = ctx.storage.sql;
+		this.sql.exec(`CREATE TABLE IF NOT EXISTS sessions (
+			id TEXT PRIMARY KEY,
+			category TEXT NOT NULL,
+			last_category TEXT NOT NULL,
+			repository TEXT NOT NULL,
+			subject TEXT NOT NULL,
+			title TEXT NOT NULL,
+			url TEXT,
+			status TEXT NOT NULL,
+			status_detail TEXT,
+			discord TEXT,
+			target TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`);
+		this.sql.exec(
+			'CREATE INDEX IF NOT EXISTS sessions_updated ON sessions (updated_at DESC)',
+		);
+	}
+
+	/** Create the session row, or leave an existing one as it is. */
+	async createSession(input: {
+		id: string;
+		category: string;
+		repository: string;
+		subject: string;
+		title: string;
+		url: string | null;
+		discord: DiscordThread | null;
+		target: SessionTarget;
+	}): Promise<void> {
+		const now = new Date().toISOString();
+		this.sql.exec(
+			`INSERT INTO sessions (id, category, last_category, repository, subject, title, url, status, status_detail, discord, target, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, 'idle', NULL, ?, ?, ?, ?)
+			 ON CONFLICT (id) DO NOTHING`,
+			input.id,
+			input.category,
+			input.category,
+			input.repository,
+			input.subject,
+			input.title,
+			input.url,
+			input.discord ? JSON.stringify(input.discord) : null,
+			JSON.stringify(input.target),
+			now,
+			now,
+		);
+	}
+
+	/** An event for the session was handed to the agent. */
+	async eventStarted(id: string, category: string): Promise<void> {
+		this.sql.exec(
+			`UPDATE sessions SET status = 'running', status_detail = NULL, last_category = ?, updated_at = ? WHERE id = ?`,
+			category,
+			new Date().toISOString(),
+			id,
+		);
+	}
+
+	async setStatus(
+		id: string,
+		status: SessionStatus,
+		detail: string | null = null,
+	): Promise<void> {
+		this.sql.exec(
+			'UPDATE sessions SET status = ?, status_detail = ?, updated_at = ? WHERE id = ?',
+			status,
+			detail ? detail.slice(0, 2_000) : null,
+			new Date().toISOString(),
+			id,
+		);
+	}
+
+	async getSession(id: string): Promise<SessionSummary | null> {
+		const rows = this.sql
+			.exec('SELECT * FROM sessions WHERE id = ?', id)
+			.toArray();
+		return rows[0] ? toSummary(rows[0]) : null;
+	}
+
+	async getDiscordThread(id: string): Promise<DiscordThread | null> {
+		const rows = this.sql
+			.exec('SELECT discord FROM sessions WHERE id = ?', id)
+			.toArray();
+		const value = rows[0]?.discord;
+		return typeof value === 'string'
+			? (JSON.parse(value) as DiscordThread)
+			: null;
+	}
+
+	/** The repository and subject, for follow-up events on the session. */
+	async getTarget(id: string): Promise<SessionTarget | null> {
+		const rows = this.sql
+			.exec('SELECT target FROM sessions WHERE id = ?', id)
+			.toArray();
+		const value = rows[0]?.target;
+		return typeof value === 'string'
+			? (JSON.parse(value) as SessionTarget)
+			: null;
+	}
+
+	async listSessions(limit = 200): Promise<SessionSummary[]> {
+		return this.sql
+			.exec('SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?', limit)
+			.toArray()
+			.map(toSummary);
+	}
+}
+
+function toSummary(row: Record<string, SqlStorageValue>): SessionSummary {
+	const text = (value: SqlStorageValue) =>
+		typeof value === 'string' ? value : '';
+	const status = text(row.status);
+	return {
+		id: text(row.id),
+		category: text(row.category),
+		lastCategory: text(row.last_category),
+		repository: text(row.repository),
+		subject: text(row.subject),
+		title: text(row.title),
+		url: typeof row.url === 'string' ? row.url : null,
+		status:
+			status === 'running' || status === 'failed' ? status : ('idle' as const),
+		statusDetail:
+			typeof row.status_detail === 'string' ? row.status_detail : null,
+		createdAt: text(row.created_at),
+		updatedAt: text(row.updated_at),
+	};
+}
+
+/** The single index instance's name. */
+export const SESSION_INDEX_NAME = 'global';

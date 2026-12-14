@@ -334,20 +334,25 @@ describe('repository advisory routing', () => {
 		...overrides,
 	});
 
-	it('routes a reported advisory to advisory triage', () => {
-		expect(
-			routeDelivery('repository_advisory', reported(), 'delivery-9'),
-		).toEqual({
-			kind: 'advisory',
-			params: {
-				deliveryId: 'delivery-9',
+	it('routes a reported advisory to the Factory agent', () => {
+		const dispatch = routeDelivery(
+			'repository_advisory',
+			reported(),
+			'delivery-9',
+		);
+		expect(dispatch).toMatchObject({
+			kind: 'agent',
+			event: {
+				eventId: 'delivery-9',
+				category: 'security_advisory',
+				sessionId: 'advisory:456:GHSA-ff38-p3qj-4pmf',
 				installationId: 123,
 				repositoryId: 456,
 				owner: 'withastro',
 				repo: 'astro',
 				defaultBranch: 'main',
 				repoIsPrivate: false,
-				ghsaId: 'GHSA-ff38-p3qj-4pmf',
+				subject: { type: 'advisory', ghsaId: 'GHSA-ff38-p3qj-4pmf' },
 			},
 		});
 	});

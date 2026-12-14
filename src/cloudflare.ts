@@ -6,8 +6,10 @@
 export { Sandbox } from '@cloudflare/sandbox';
 export { AdversaryCoordinator } from './adversary/coordinator.ts';
 export { AdversaryWorkflow } from './adversary/workflow.ts';
-export { AdvisoryCoordinator } from './advisory/coordinator.ts';
-export { AdvisoryWorkflow } from './advisory/workflow.ts';
+export { AdvisoryWatcher } from './agent/advisory-watcher.ts';
+export { DashApi } from './agent/dash-api.ts';
+export { SessionIndex } from './agent/session-index.ts';
+export { AgentEventWorkflow } from './agent/workflow.ts';
 export { AuthorCoordinator } from './author/coordinator.ts';
 export { AuthorWorkflow } from './author/workflow.ts';
 export { MergeRiskCoordinator } from './merge-risk/coordinator.ts';

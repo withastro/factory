@@ -205,3 +205,114 @@ export function renderKnownAdvisories(
 function truncateText(text: string, max: number): string {
 	return text.length <= max ? text : `${text.slice(0, max)}\n[truncated]`;
 }
+
+// ---------- Comments and state ----------
+
+const advisoryCommentSchema = v.looseObject({
+	id: v.number(),
+	body: nullableString,
+	html_url: nullableString,
+	created_at: v.string(),
+	user: v.nullish(
+		v.looseObject({ login: v.string(), type: v.optional(v.string()) }),
+	),
+});
+
+export interface AdvisoryComment {
+	id: number;
+	author: string | null;
+	/** GitHub App accounts (`type: Bot`), including Factory itself. */
+	authorIsBot: boolean;
+	body: string;
+	url: string | null;
+	createdAt: string;
+}
+
+export function toAdvisoryComment(raw: unknown): AdvisoryComment {
+	const comment = v.parse(advisoryCommentSchema, raw);
+	const login = comment.user?.login ?? null;
+	return {
+		id: comment.id,
+		author: login,
+		authorIsBot:
+			comment.user?.type === 'Bot' || (login?.endsWith('[bot]') ?? false),
+		body: comment.body ?? '',
+		url: comment.html_url ?? null,
+		createdAt: comment.created_at,
+	};
+}
+
+const MAX_COMMENT_PAGES = 10;
+
+/**
+ * Every comment on the advisory, oldest first. Reading internal comments
+ * needs the App's repository advisories permission.
+ */
+export async function listAdvisoryComments(
+	client: InstallationClient,
+	owner: string,
+	repo: string,
+	ghsaId: string,
+): Promise<AdvisoryComment[]> {
+	const comments: AdvisoryComment[] = [];
+	for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
+		const response = await client.request(
+			'GET /repos/{owner}/{repo}/security-advisories/{ghsa_id}/comments',
+			{ owner, repo, ghsa_id: ghsaId, per_page: 100, page },
+		);
+		const batch = response.data as unknown[];
+		comments.push(...batch.map(toAdvisoryComment));
+		if (batch.length < 100) break;
+	}
+	return comments;
+}
+
+/**
+ * Comment on the advisory. Everyone with access to the advisory sees it,
+ * including the reporter.
+ */
+export async function createAdvisoryComment(
+	client: InstallationClient,
+	owner: string,
+	repo: string,
+	ghsaId: string,
+	body: string,
+): Promise<AdvisoryComment> {
+	const response = await client.request(
+		'POST /repos/{owner}/{repo}/security-advisories/{ghsa_id}/comments',
+		{ owner, repo, ghsa_id: ghsaId, body },
+	);
+	return toAdvisoryComment(response.data);
+}
+
+/**
+ * Change the advisory's state. The API accepts only `closed`, `draft`, and
+ * `published`; there is no way back to `triage`, so reopening a closed
+ * report means moving it to `draft`, which accepts it.
+ */
+export async function setAdvisoryState(
+	client: InstallationClient,
+	owner: string,
+	repo: string,
+	ghsaId: string,
+	state: 'closed' | 'draft',
+): Promise<AdvisorySnapshot> {
+	const response = await client.request(
+		'PATCH /repos/{owner}/{repo}/security-advisories/{ghsa_id}',
+		{ owner, repo, ghsa_id: ghsaId, state },
+	);
+	return toAdvisorySnapshot(response.data);
+}
+
+/**
+ * Comments that should wake the agent: written after `afterId` by someone
+ * other than a GitHub App (Factory's own comments are App comments).
+ */
+export function newHumanComments(
+	comments: readonly AdvisoryComment[],
+	afterId: number,
+): AdvisoryComment[] {
+	return comments.filter(
+		(comment) => comment.id > afterId && !comment.authorIsBot,
+	);
+}

@@ -6,6 +6,7 @@ import {
 	formatAnnouncement,
 	formatFailureMessage,
 	formatThreadName,
+	formatThreadNote,
 	formatTriageMessages,
 } from '../src/advisory/discord-output.ts';
 import {
@@ -14,6 +15,7 @@ import {
 	renderKnownAdvisories,
 	toAdvisorySnapshot,
 } from '../src/advisory/github.ts';
+import { skillDefinitionFromSnapshot } from '../src/agent/skill-definition.ts';
 import type { InstallationClient } from '../src/github/client.ts';
 import { createSkillSnapshot } from '../src/github/skill.ts';
 
@@ -195,6 +197,38 @@ describe('advisory Discord output', () => {
 		]);
 	});
 
+	it('says when the reply was posted and the advisory closed', () => {
+		const closed = {
+			...result,
+			verdict: 'not-vulnerability' as const,
+			severity: null,
+		};
+		const messages = formatTriageMessages(advisory, closed, {
+			commented: true,
+			closed: true,
+		});
+		expect(messages.summary.content).toContain(
+			'Factory posted the reply below on the [advisory]',
+		);
+		expect(messages.summary.content).toContain('and closed it.');
+		expect(messages.summary.content).not.toContain('Review it before posting');
+		expect(messages.followUps[0]).toBe('**Reply posted to the reporter**');
+		expect(
+			formatAnnouncement('withastro/astro', advisory, {
+				kind: 'triaged',
+				result: closed,
+				actions: { commented: true, closed: true },
+			}),
+		).toContain('Closed on GitHub.');
+	});
+
+	it('posts thread notes with mentions left to the client', () => {
+		const [note] = formatThreadNote('Reopened for another look.');
+		expect(note).toBe('🤖 Reopened for another look.');
+		const long = formatThreadNote('x'.repeat(10_000));
+		expect(long.every((chunk) => chunk.length <= 2_000)).toBe(true);
+	});
+
 	it('omits the fix brief when there is none', () => {
 		const messages = formatTriageMessages(advisory, {
 			...result,
@@ -239,27 +273,51 @@ describe('Discord destination', () => {
 	});
 });
 
-describe('bundled advisory triage skill', () => {
-	// Read from disk: the `.md` import in default-skill.ts is resolved by the
-	// Worker build's vite plugin and isn't available here.
-	const skill = readFileSync('skills/advisory-triage/skill.md', 'utf8');
-
-	it('is a valid skill named after its directory', () => {
-		expect(
-			createSkillSnapshot('.agents/skills/advisory-triage', {
-				'SKILL.md': skill,
-			}).name,
-		).toBe('advisory-triage');
+describe('bundled security advisory skill', () => {
+	// Read from disk: the `.md` import in src/agent/skill.ts is resolved by
+	// the Worker build's vite plugin and isn't available here.
+	const skill = readFileSync('skills/security-advisory/skill.md', 'utf8');
+	const snapshot = createSkillSnapshot('.agents/skills/security-advisory', {
+		'SKILL.md': skill,
 	});
 
-	it('names the submit tool and every staged input file', () => {
+	it('is a valid skill named after its directory', () => {
+		expect(snapshot.name).toBe('security-advisory');
+	});
+
+	it('becomes a Flue skill definition without its frontmatter', () => {
+		const definition = skillDefinitionFromSnapshot(snapshot);
+		expect(definition.name).toBe('security-advisory');
+		expect(definition.description).toContain('security_advisory');
+		expect(definition.instructions.startsWith('# Security Advisory')).toBe(
+			true,
+		);
+		expect(definition.files).toBeUndefined();
+	});
+
+	it('names every tool the agent has', () => {
 		for (const name of [
-			'submit_advisory_triage',
-			'advisory.md',
-			'advisory.json',
-			'known-advisories.json',
+			'get_advisory',
+			'list_repository_advisories',
+			'list_advisory_comments',
+			'prepare_workspace',
+			'comment_on_advisory',
+			'close_advisory',
+			'reopen_advisory',
+			'report_triage',
+			'notify_maintainers',
 		]) {
-			expect(skill).toContain(name);
+			expect(skill).toContain(`\`${name}\``);
 		}
+	});
+
+	it('covers both event categories it handles', () => {
+		expect(skill).toContain('`security_advisory`');
+		expect(skill).toContain('`advisory_comment`');
+	});
+
+	it('tells the agent not to confirm the reporter is right', () => {
+		expect(skill).toContain("Don't over-acknowledge");
+		expect(skill).toContain('Lead with the decision');
 	});
 });
