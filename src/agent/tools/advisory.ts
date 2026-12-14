@@ -28,6 +28,7 @@ import {
 	credentialsFromWorkerEnv,
 } from '../../github/client.ts';
 import type { FactoryAgentInput } from '../contracts.ts';
+import { SESSION_INDEX_NAME } from '../session-index.ts';
 
 /** What the agent has done on the advisory, across the whole session. */
 export interface AdvisoryActionState {
@@ -94,6 +95,28 @@ export function useAdvisoryTools(
 			});
 		}
 		return true;
+	};
+
+	/**
+	 * Closing the advisory archives the session in the dash (reopening it
+	 * un-archives). Best effort: the advisory's state is what matters.
+	 */
+	const setSessionArchived = async (archived: boolean) => {
+		try {
+			await workerEnv.SESSION_INDEX.getByName(SESSION_INDEX_NAME).setArchived(
+				input.sessionId,
+				archived,
+			);
+		} catch (error) {
+			console.warn(
+				JSON.stringify({
+					message: 'Could not update the session archive state',
+					sessionId: input.sessionId,
+					archived,
+					error: error instanceof Error ? error.message : String(error),
+				}),
+			);
+		}
 	};
 
 	useTool({
@@ -211,6 +234,7 @@ export function useAdvisoryTools(
 				'closed',
 			);
 			setActions((previous) => ({ ...previous, closed: true }));
+			await setSessionArchived(true);
 			return { output: { state: updated.state, changed: true } };
 		},
 	});
@@ -244,6 +268,7 @@ export function useAdvisoryTools(
 				closed: false,
 				reopens: previous.reopens + 1,
 			}));
+			await setSessionArchived(false);
 			await postNote(
 				`Reopened [${ghsaId}](<${current.url}>) (now a draft) for another look: ${data.reason}`,
 				`reopen:${actions.reopens + 1}`,

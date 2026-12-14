@@ -114,6 +114,10 @@ export class DashApi extends WorkerEntrypoint<WorkerEnv> implements DashApiRpc {
 		return { ok: true };
 	}
 
+	async setArchived(id: string, archived: boolean): Promise<boolean> {
+		return this.index().setArchived(id, archived);
+	}
+
 	async githubLogin(id: number): Promise<string | null> {
 		if (!Number.isSafeInteger(id) || id <= 0) return null;
 		const cached = loginCache.get(id);

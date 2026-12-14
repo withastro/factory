@@ -374,6 +374,10 @@ pre {
 	color: var(--accent);
 }
 
+.status-icon.archived {
+	color: var(--text-3, #8a8f98);
+}
+
 .status-icon.failed {
 	color: var(--red);
 }
@@ -426,7 +430,12 @@ pre {
 }
 
 .icon-button:hover,
-.button-ghost:hover {
+.button-ghost:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.button-ghost:hover:not(:disabled) {
 	background: var(--bg-subtle);
 	color: var(--text);
 }

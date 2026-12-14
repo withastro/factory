@@ -22,6 +22,11 @@ export interface SessionSummary {
 	status: SessionStatus;
 	/** Why the last event failed, when it did. */
 	statusDetail: string | null;
+	/**
+	 * When the session was archived: by a maintainer in the dash, or when
+	 * the agent closed the advisory. The session's next event clears it.
+	 */
+	archivedAt: string | null;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -82,6 +87,8 @@ export interface DashApiRpc {
 	 * reports for GitHub sign-ins), or null if it can't be resolved.
 	 */
 	githubLogin(id: number): Promise<string | null>;
+	/** Archive or un-archive a session. False if there's no such session. */
+	setArchived(id: string, archived: boolean): Promise<boolean>;
 }
 
 /** Longest chat message the dash accepts. */

@@ -339,6 +339,12 @@ conversation routes for indexed sessions (`view=history` and
 `/dash/api/conversations/:id`, and the browser follows them with
 `@flue/sdk`'s `observe()`. Writes only go through `DashApi.sendMessage`.
 
+Sessions are Working, Open (the agent is done; a person may need to look),
+or Failed. Archiving sits beside that status: a maintainer can archive a
+session from the dash, closing the advisory (`close_advisory`) archives it
+automatically, reopening un-archives it, and any new event on an archived
+session un-archives it, so nothing that needs attention stays hidden.
+
 Maintainers show up by GitHub login and avatar. Access's JWT only carries
 an email, so the dash asks Access's `get-identity` endpoint (with the
 user's own `CF_Authorization` cookie) for their GitHub user ID, and

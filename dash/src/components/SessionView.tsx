@@ -16,13 +16,14 @@ import {
 	categoryLabel,
 	conversationUrl,
 	type DisplayStatus,
+	displayStatus,
 	relativeTime,
 	statusLabel,
 	subjectKey,
 } from '../lib/format.ts';
 import { buildTimeline } from '../lib/timeline.ts';
 import { Composer } from './Composer.tsx';
-import { Alert, ExternalLink, Shield, StatusIcon } from './Icons.tsx';
+import { Alert, Archive, ExternalLink, Shield, StatusIcon } from './Icons.tsx';
 import { Timeline } from './Timeline.tsx';
 
 interface Conversation {
@@ -60,8 +61,26 @@ export function SessionView(props: SessionViewProps) {
 		() => sending() || isRunning(summary(), conversation(), now()),
 	);
 	const status = createMemo<DisplayStatus>(() =>
-		running() ? 'running' : summary().status === 'failed' ? 'failed' : 'idle',
+		displayStatus(summary(), running()),
 	);
+	const [archiving, setArchiving] = createSignal(false);
+
+	async function toggleArchived() {
+		setArchiving(true);
+		try {
+			const response = await fetch(
+				`${BASE}/api/sessions/${encodeURIComponent(props.session.id)}/archive`,
+				{
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ archived: !summary().archivedAt }),
+				},
+			);
+			if (response.ok) await refreshSummary();
+		} finally {
+			setArchiving(false);
+		}
+	}
 
 	// Chat-style scrolling: follow new activity while the reader is at the
 	// bottom (or just sent something); leave them be if they scrolled up.
@@ -171,6 +190,17 @@ export function SessionView(props: SessionViewProps) {
 					<strong class="key">{subjectKey(summary().subject)}</strong>
 				</nav>
 				<div class="header-actions">
+					<Show when={!running()}>
+						<button
+							type="button"
+							class="button-ghost"
+							disabled={archiving()}
+							onClick={() => void toggleArchived()}
+						>
+							<Archive size={13} />
+							{summary().archivedAt ? 'Unarchive' : 'Archive'}
+						</button>
+					</Show>
 					<Show when={summary().url}>
 						{(url) => (
 							<a

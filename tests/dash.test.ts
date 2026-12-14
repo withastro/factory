@@ -6,12 +6,14 @@ import {
 } from '../dash/src/lib/access.ts';
 import {
 	decodeParam,
+	displayStatus,
 	extractEventJson,
 	formatDuration,
 	githubAvatarUrl,
 	initials,
 	relativeTime,
 	sessionPath,
+	statusLabel,
 	subjectKey,
 } from '../dash/src/lib/format.ts';
 import {
@@ -49,6 +51,7 @@ const session: SessionSummary = {
 	url: 'https://github.com/withastro/astro/security/advisories/GHSA-ff38-p3qj-4pmf',
 	status: 'idle',
 	statusDetail: null,
+	archivedAt: null,
 	createdAt: '2026-12-14T10:00:00Z',
 	updatedAt: '2026-12-14T11:30:00Z',
 };
@@ -509,5 +512,34 @@ describe('dash GitHub identity', () => {
 		expect(githubAvatarUrl('matthew@example.com')).toBeNull();
 		expect(githubAvatarUrl('@bad/../x')).toBeNull();
 		expect(githubAvatarUrl(undefined)).toBeNull();
+	});
+});
+
+describe('dash session status', () => {
+	it('shows idle as Open and archived beside the status', () => {
+		expect(
+			statusLabel(displayStatus({ status: 'idle', archivedAt: null })),
+		).toBe('Open');
+		expect(
+			displayStatus({ status: 'idle', archivedAt: '2026-12-14T00:00:00Z' }),
+		).toBe('archived');
+		expect(
+			displayStatus({ status: 'failed', archivedAt: '2026-12-14T00:00:00Z' }),
+		).toBe('archived');
+		expect(displayStatus({ status: 'failed', archivedAt: null })).toBe(
+			'failed',
+		);
+	});
+
+	it('always shows a running session as running', () => {
+		expect(
+			displayStatus({ status: 'running', archivedAt: '2026-12-14T00:00:00Z' }),
+		).toBe('running');
+		expect(
+			displayStatus(
+				{ status: 'idle', archivedAt: '2026-12-14T00:00:00Z' },
+				true,
+			),
+		).toBe('running');
 	});
 });

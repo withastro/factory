@@ -246,6 +246,7 @@ function sessions(): Map<string, FixtureSession> {
 				title:
 					'Reflected XSS in @astrojs/cloudflare `/_image` via unvalidated `f=svg` output',
 				status: 'idle',
+				archived: true,
 				createdAt: iso(done),
 				updatedAt: iso(done + 9 * 60_000),
 			}),
@@ -411,6 +412,7 @@ function summary(input: {
 	title: string;
 	status: SessionSummary['status'];
 	statusDetail?: string;
+	archived?: boolean;
 	createdAt: string;
 	updatedAt: string;
 }): SessionSummary {
@@ -424,6 +426,7 @@ function summary(input: {
 		url: `https://github.com/withastro/astro/security/advisories/${input.ghsa}`,
 		status: input.status,
 		statusDetail: input.statusDetail ?? null,
+		archivedAt: input.archived ? input.updatedAt : null,
 		createdAt: input.createdAt,
 		updatedAt: input.updatedAt,
 	};
@@ -613,6 +616,17 @@ export function createFixtureFactory(): Fetcher & DashApiRpc {
 				running: summary.status === 'running',
 			};
 		},
+		async setArchived(id, archived) {
+			const session = store.get(id);
+			if (!session) return false;
+			session.summary = {
+				...session.summary,
+				archivedAt: archived
+					? (session.summary.archivedAt ?? new Date().toISOString())
+					: null,
+			};
+			return true;
+		},
 		async githubLogin() {
 			return 'octocat';
 		},
@@ -629,6 +643,7 @@ export function createFixtureFactory(): Fetcher & DashApiRpc {
 				...session.summary,
 				status: 'idle',
 				statusDetail: null,
+				archivedAt: null,
 			};
 			session.batches.push(
 				{
