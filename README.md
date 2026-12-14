@@ -288,6 +288,13 @@ events routed to it; every other capability works exactly as before.
   `notify_maintainers`, and `prepare_workspace`. The sandbox is attached only
   after `prepare_workspace`, holds no credentials (same clone model as triage),
   and is torn down when the agent finishes each event.
+- **Pull requests** (`open_pull_request`): when a maintainer asks for a fix
+  from the dash, the agent edits the checkout and calls the tool. Worker
+  code commits and pushes a `factory/<slug>` branch as the author persona
+  (short-lived token, never stored in the sandbox's git config) and opens
+  the PR. It refuses while the advisory is in triage or draft (a possible
+  vulnerability's fix belongs on the private fork) and refuses text that
+  mentions security, vulnerabilities, or the advisory.
 - **Replies** (`advisory-watcher.ts`): GitHub sends no webhook for advisory
   comments, so after Factory comments, an `AdvisoryWatcher` Durable Object
   checks every 12 hours for 3 days and wakes the session when someone other

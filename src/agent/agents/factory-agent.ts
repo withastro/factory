@@ -15,6 +15,7 @@ import {
 import { bundledAdvisorySkill } from '../skill.ts';
 import { skillDefinitionFromSnapshot } from '../skill-definition.ts';
 import { useAdvisoryTools } from '../tools/advisory.ts';
+import { usePullRequestTools } from '../tools/pull-request.ts';
 import { useWorkspace } from '../tools/workspace.ts';
 
 /**
@@ -39,6 +40,7 @@ export function FactoryAgent() {
 
 	const workspace = useWorkspace(input);
 	const actions = useAdvisoryTools(input);
+	usePullRequestTools(input, workspace);
 
 	const delivery = useDelivery();
 	const category =
@@ -77,7 +79,8 @@ export function FactoryAgent() {
 		'',
 		'Acting:',
 		`- Your tools act on GitHub and Discord directly, and only on ${ghsaId}. Anything you post on the advisory is visible to the reporter immediately.`,
-		`- You have no repository checkout until you call \`prepare_workspace\`. After it, your shell runs in ${REPO_DIR}; put scratch projects under /tmp. Never commit, push, or change git config or remotes, and don't fix the issue in the checkout.`,
+		`- You have no repository checkout until you call \`prepare_workspace\`, and it's removed when you finish each event, so call it again whenever you need code. After it, your shell runs in ${REPO_DIR}; put scratch projects under /tmp. Never commit, push, or change git config or remotes from the shell.`,
+		"- Change code in the checkout only when a maintainer asks you to fix something. Then make the fix, run the relevant tests, and call `open_pull_request`, which commits and pushes for you. Follow the repository's own conventions for the change and its pull request (its `.agents/skills`, such as a changeset). Write it as an ordinary bug fix, never mentioning security or the advisory.",
 		'- Your final message for an event is a short plain-text summary of what you did, for the dash.',
 	].join('\n');
 }
