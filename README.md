@@ -343,7 +343,7 @@ Setup:
    group, and copy its Application Audience (AUD) tag into `CF_ACCESS_AUD` in
    `dash/wrangler.jsonc` (done: the "factory1" application).
 2. Deploy the factory Worker first (it defines `DashApi`), then
-   `pnpm deploy:dash`. The dash's route takes precedence over the factory's
+   `pnpm run deploy:dash`. The dash's route takes precedence over the factory's
    custom domain for `/dash*` only.
 
 Locally, `pnpm dev:dash` with `DASH_DEV_IDENTITY=you@example.com` in
@@ -767,8 +767,8 @@ pnpm dev          # local dev (vite + workerd); triage sandboxes need Docker run
 pnpm exec biome ci . # formatting and linting
 pnpm test         # vitest
 pnpm check:types  # tsc
-pnpm deploy       # vite build && wrangler deploy
-pnpm deploy:dash  # the dash Worker (after the factory Worker)
+pnpm run deploy   # vite build && wrangler deploy (`pnpm deploy` is a pnpm built-in)
+pnpm run deploy:dash # the dash Worker (after the factory Worker)
 ```
 
 `vite build` is mandatory before deploy: the Flue vite plugin compiles each
