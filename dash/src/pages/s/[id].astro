@@ -22,7 +22,7 @@ const conversation = detail?.transcript
 	: null;
 ---
 
-<Dash title={detail ? `${detail.session.title} · Factory` : 'Not found · Factory'} sessionCount={sessions.length}>
+<Dash title={detail ? `${detail.session.title} · Factory` : 'Not found · Factory'} sessionCount={sessions.filter((session) => !session.archivedAt).length}>
 	<section class="list-pane" aria-label="Sessions">
 		<SessionListIsland client:load sessions={sessions} selectedId={id} now={now} />
 	</section>

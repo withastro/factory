@@ -3,6 +3,7 @@ import type { SessionSummary } from '../../../src/agent/dash-contracts.ts';
 import {
 	BASE,
 	type DisplayStatus,
+	displayStatus,
 	relativeTime,
 	sessionPath,
 	statusLabel,
@@ -10,7 +11,8 @@ import {
 } from '../lib/format.ts';
 import { Inbox, StatusIcon } from './Icons.tsx';
 
-type Filter = 'all' | 'running' | 'failed';
+/** `all` is everything that isn't archived. */
+type Filter = 'all' | 'running' | 'failed' | 'archived';
 
 const GROUPS: DisplayStatus[] = ['running', 'failed', 'idle'];
 
@@ -29,15 +31,17 @@ export function SessionList(props: {
 	const [now, setNow] = createSignal(() => props.now);
 
 	const groups = createMemo(() =>
-		GROUPS.filter((status) => filter() === 'all' || filter() === status)
+		(filter() === 'all' ? GROUPS : [filter() as DisplayStatus])
 			.map((status) => ({
 				status,
-				sessions: sessions().filter((session) => session.status === status),
+				sessions: sessions().filter(
+					(session) => displayStatus(session) === status,
+				),
 			}))
 			.filter((group) => group.sessions.length > 0),
 	);
 	const count = (status: DisplayStatus) =>
-		sessions().filter((session) => session.status === status).length;
+		sessions().filter((session) => displayStatus(session) === status).length;
 
 	async function refresh() {
 		const response = await fetch(`${BASE}/api/sessions`);
@@ -73,6 +77,13 @@ export function SessionList(props: {
 					<FilterButton value="failed" current={filter()} onSelect={setFilter}>
 						Failed{count('failed') ? ` ${count('failed')}` : ''}
 					</FilterButton>
+					<FilterButton
+						value="archived"
+						current={filter()}
+						onSelect={setFilter}
+					>
+						Archived
+					</FilterButton>
 				</fieldset>
 			</header>
 			<div class="list">
@@ -85,7 +96,9 @@ export function SessionList(props: {
 							</span>
 							{sessions().length === 0
 								? 'Sessions appear here when Factory handles an event.'
-								: 'No sessions match this filter.'}
+								: filter() === 'all'
+									? 'Nothing needs attention. Everything is archived.'
+									: 'No sessions match this filter.'}
 						</div>
 					}
 				>
@@ -106,7 +119,7 @@ export function SessionList(props: {
 												session().id === props.selectedId ? 'page' : undefined
 											}
 										>
-											<StatusIcon status={session().status} />
+											<StatusIcon status={displayStatus(session())} />
 											<span class="row-title">{session().title}</span>
 											<time class="row-time" datetime={session().updatedAt}>
 												{relativeTime(session().updatedAt, now())}

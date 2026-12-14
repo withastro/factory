@@ -32,6 +32,14 @@ export class SessionIndex extends DurableObject {
 		this.sql.exec(
 			'CREATE INDEX IF NOT EXISTS sessions_updated ON sessions (updated_at DESC)',
 		);
+		// Added after the table shipped.
+		const columns = this.sql
+			.exec('PRAGMA table_info(sessions)')
+			.toArray()
+			.map((column) => column.name);
+		if (!columns.includes('archived_at')) {
+			this.sql.exec('ALTER TABLE sessions ADD COLUMN archived_at TEXT');
+		}
 	}
 
 	/** Create the session row, or leave an existing one as it is. */
@@ -64,10 +72,13 @@ export class SessionIndex extends DurableObject {
 		);
 	}
 
-	/** An event for the session was handed to the agent. */
+	/**
+	 * An event for the session was handed to the agent. New activity
+	 * un-archives the session, so anything that needs attention shows up.
+	 */
 	async eventStarted(id: string, category: string): Promise<void> {
 		this.sql.exec(
-			`UPDATE sessions SET status = 'running', status_detail = NULL, last_category = ?, updated_at = ? WHERE id = ?`,
+			`UPDATE sessions SET status = 'running', status_detail = NULL, archived_at = NULL, last_category = ?, updated_at = ? WHERE id = ?`,
 			category,
 			new Date().toISOString(),
 			id,
@@ -86,6 +97,25 @@ export class SessionIndex extends DurableObject {
 			new Date().toISOString(),
 			id,
 		);
+	}
+
+	/**
+	 * Archive or un-archive a session. Separate from its status: an archived
+	 * session keeps its status, and its next event un-archives it. Doesn't
+	 * touch `updated_at`, so the list order stays put. Returns whether the
+	 * session exists.
+	 */
+	async setArchived(id: string, archived: boolean): Promise<boolean> {
+		if (archived) {
+			this.sql.exec(
+				'UPDATE sessions SET archived_at = COALESCE(archived_at, ?) WHERE id = ?',
+				new Date().toISOString(),
+				id,
+			);
+		} else {
+			this.sql.exec('UPDATE sessions SET archived_at = NULL WHERE id = ?', id);
+		}
+		return (await this.getSession(id)) !== null;
 	}
 
 	async getSession(id: string): Promise<SessionSummary | null> {
@@ -140,6 +170,7 @@ function toSummary(row: Record<string, SqlStorageValue>): SessionSummary {
 			status === 'running' || status === 'failed' ? status : ('idle' as const),
 		statusDetail:
 			typeof row.status_detail === 'string' ? row.status_detail : null,
+		archivedAt: typeof row.archived_at === 'string' ? row.archived_at : null,
 		createdAt: text(row.created_at),
 		updatedAt: text(row.updated_at),
 	};

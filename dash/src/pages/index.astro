@@ -7,7 +7,7 @@ const sessions = await factory().listSessions();
 const now = Date.now();
 ---
 
-<Dash title="Factory" sessionCount={sessions.length}>
+<Dash title="Factory" sessionCount={sessions.filter((session) => !session.archivedAt).length}>
 	<section class="list-pane" aria-label="Sessions">
 		<SessionListIsland client:load sessions={sessions} selectedId={null} now={now} />
 	</section>

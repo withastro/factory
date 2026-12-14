@@ -1,3 +1,5 @@
+import type { SessionSummary } from '../../../src/agent/dash-contracts.ts';
+
 /** Labels and formatting shared by the server pages and the islands. */
 
 export const BASE = '/dash';
@@ -23,7 +25,22 @@ export function categoryLabel(category: string): string {
 	}
 }
 
-export type DisplayStatus = 'running' | 'idle' | 'failed';
+/**
+ * How a session shows in the dash. `idle` is shown as Open: the agent is
+ * done and a person may need to look. Archived sits beside the status (an
+ * archived session keeps its status), but a running session always shows
+ * as running.
+ */
+export type DisplayStatus = 'running' | 'idle' | 'failed' | 'archived';
+
+export function displayStatus(
+	session: Pick<SessionSummary, 'status' | 'archivedAt'>,
+	running = session.status === 'running',
+): DisplayStatus {
+	if (running) return 'running';
+	if (session.archivedAt) return 'archived';
+	return session.status === 'failed' ? 'failed' : 'idle';
+}
 
 export function statusLabel(status: DisplayStatus): string {
 	switch (status) {
@@ -31,8 +48,10 @@ export function statusLabel(status: DisplayStatus): string {
 			return 'Working';
 		case 'failed':
 			return 'Failed';
+		case 'archived':
+			return 'Archived';
 		default:
-			return 'Idle';
+			return 'Open';
 	}
 }
 

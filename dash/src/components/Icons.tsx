@@ -55,6 +55,15 @@ export function StatusIcon(props: { status: DisplayStatus; size?: number }) {
 						stroke-linecap="round"
 					/>
 				</>
+			) : props.status === 'idle' ? (
+				<circle
+					cx="7"
+					cy="7"
+					r="6"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.5"
+				/>
 			) : (
 				<>
 					<circle cx="7" cy="7" r="7" fill="currentColor" />
@@ -178,5 +187,24 @@ export function ToolGlyph(props: IconProps & { icon: ToolIcon }) {
 				<path d="M9.5 2.5a3 3 0 0 0-3.7 3.9L2.25 10a1.25 1.25 0 0 0 1.75 1.75L7.6 8.2a3 3 0 0 0 3.9-3.7L9.75 6.25l-1.5-.5-.5-1.5z" />
 			)}
 		</Svg>
+	);
+}
+
+export function Archive(props: IconProps) {
+	return (
+		<svg
+			width={props.size ?? 14}
+			height={props.size ?? 14}
+			viewBox="0 0 16 16"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.5"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+			aria-hidden="true"
+		>
+			<rect x="1.75" y="2.75" width="12.5" height="3.5" rx="1" />
+			<path d="M2.75 6.25v6A1.75 1.75 0 0 0 4.5 14h7a1.75 1.75 0 0 0 1.75-1.75v-6M6.5 9h3" />
+		</svg>
 	);
 }
