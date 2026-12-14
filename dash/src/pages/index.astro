@@ -1,0 +1,26 @@
+---
+import { SessionList as SessionListIsland } from '../components/SessionList.tsx';
+import Dash from '../layouts/Dash.astro';
+import { factory } from '../lib/factory.ts';
+
+const sessions = await factory().listSessions();
+const now = Date.now();
+---
+
+<Dash title="Factory" sessionCount={sessions.length}>
+	<section class="list-pane" aria-label="Sessions">
+		<SessionListIsland client:load sessions={sessions} selectedId={null} now={now} />
+	</section>
+	<main class="detail">
+		<div class="placeholder-pane">
+			<div>
+				<strong>{sessions.length === 0 ? 'No sessions yet' : 'Select a session'}</strong>
+				<p>
+					{sessions.length === 0
+						? 'Factory starts a session when it handles an event, like a new security advisory.'
+						: 'Pick a session to see what Factory did and steer it.'}
+				</p>
+			</div>
+		</div>
+	</main>
+</Dash>

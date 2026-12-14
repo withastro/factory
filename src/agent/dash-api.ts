@@ -3,6 +3,7 @@ import { createAgentRouter } from '@flue/runtime/routing';
 import type { WorkerEnv } from '../env.ts';
 import { FactoryAgent } from './agents/factory-agent.ts';
 import { renderEventPrompt } from './categories.ts';
+import { conversationRead } from './conversation-proxy.ts';
 import {
 	type DashApiRpc,
 	MAX_DASH_MESSAGE_LENGTH,
@@ -16,13 +17,46 @@ import { isRunning } from './session-status.ts';
 import { startAgentEvent } from './start.ts';
 
 /**
- * The dash's view into agent sessions, exposed only as an RPC entrypoint on
- * a service binding. It is never mounted on the factory's public routes:
- * the dash Worker, behind Cloudflare Access, is the only caller.
+ * The dash's view into agent sessions, exposed only as an entrypoint on a
+ * service binding. It is never mounted on the factory's public routes: the
+ * dash Worker, behind Cloudflare Access, is the only caller.
  */
 export class DashApi extends WorkerEntrypoint<WorkerEnv> implements DashApiRpc {
 	private index() {
 		return this.env.SESSION_INDEX.getByName(SESSION_INDEX_NAME);
+	}
+
+	/**
+	 * Read-only conversation routes for one session, in Flue's streaming
+	 * protocol: `GET /conversations/:id` with `view=history` (a snapshot) or
+	 * `view=updates` (deltas, live over long-poll or SSE). The dash proxies
+	 * these to the browser, where `@flue/sdk` observes the session live.
+	 * Writes still go through `sendMessage`, so every message is attributed
+	 * and goes through the workflow.
+	 */
+	override async fetch(request: Request): Promise<Response> {
+		const read = conversationRead(request.method, new URL(request.url));
+		if (!read.ok) {
+			return new Response(
+				read.status === 405 ? 'Method not allowed.' : 'Not found.',
+				{
+					status: read.status,
+					headers: read.status === 405 ? { allow: 'GET, HEAD' } : {},
+				},
+			);
+		}
+		// Only sessions the index knows about, not any agent instance.
+		if (!(await this.index().getSession(read.sessionId))) {
+			return new Response('Not found.', { status: 404 });
+		}
+		return createAgentRouter(FactoryAgent).fetch(
+			new Request(read.target, {
+				method: request.method,
+				signal: request.signal,
+			}),
+			this.env,
+			this.ctx,
+		);
 	}
 
 	async listSessions(): Promise<SessionSummary[]> {

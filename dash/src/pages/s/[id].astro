@@ -1,0 +1,48 @@
+---
+import { SessionList as SessionListIsland } from '../../components/SessionList.tsx';
+import { SessionView } from '../../components/SessionView.tsx';
+import Dash from '../../layouts/Dash.astro';
+import { factory } from '../../lib/factory.ts';
+import { decodeParam } from '../../lib/format.ts';
+import { trimMessages } from '../../lib/timeline.ts';
+
+const id = decodeParam(Astro.params.id);
+const [sessions, detail] = await Promise.all([
+	factory().listSessions(),
+	factory().getSession(id),
+]);
+if (!detail) Astro.response.status = 404;
+const now = Date.now();
+const conversation = detail?.transcript
+	? {
+			messages: trimMessages(detail.transcript.messages),
+			settlements: detail.transcript.settlements,
+		}
+	: null;
+---
+
+<Dash title={detail ? `${detail.session.title} · Factory` : 'Not found · Factory'} sessionCount={sessions.length}>
+	<section class="list-pane" aria-label="Sessions">
+		<SessionListIsland client:load sessions={sessions} selectedId={id} now={now} />
+	</section>
+	<main class="detail">
+		{
+			detail ? (
+				<SessionView
+					client:load
+					session={detail.session}
+					conversation={conversation}
+					identity={Astro.locals.identity}
+					now={now}
+				/>
+			) : (
+				<div class="placeholder-pane">
+					<div>
+						<strong>Session not found</strong>
+						<p>It may have been removed.</p>
+					</div>
+				</div>
+			)
+		}
+	</main>
+</Dash>

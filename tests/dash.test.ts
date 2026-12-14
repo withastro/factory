@@ -1,14 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { devIdentity, isSameOrigin, verifyAccess } from '../dash/src/access.ts';
 import {
-	escapeHtml,
+	devIdentity,
+	isSameOrigin,
+	verifyAccess,
+} from '../dash/src/lib/access.ts';
+import {
+	decodeParam,
 	extractEventJson,
+	formatDuration,
+	initials,
 	relativeTime,
-	renderPage,
-	renderTranscript,
 	sessionPath,
-} from '../dash/src/render.ts';
+	subjectKey,
+} from '../dash/src/lib/format.ts';
+import {
+	parseInline,
+	parseMarkdown,
+	safeHref,
+} from '../dash/src/lib/markdown.ts';
+import {
+	buildTimeline,
+	describeTool,
+	hasUnsettledWork,
+	trimMessages,
+} from '../dash/src/lib/timeline.ts';
 import { renderEventPrompt } from '../src/agent/categories.ts';
+import { conversationRead } from '../src/agent/conversation-proxy.ts';
 import type {
 	SessionDetail,
 	SessionSummary,
@@ -109,53 +126,215 @@ const detail = (running: boolean): SessionDetail => ({
 	},
 });
 
-describe('dash rendering', () => {
-	it('escapes untrusted text everywhere', () => {
-		const html = renderPage({
-			sessions: [session],
-			selected: detail(false),
-			identity: 'matthew@example.com',
-			now,
+describe('dash timeline', () => {
+	const messages = detail(false).transcript?.messages ?? [];
+
+	it('turns a transcript into events, actions, replies, and messages', () => {
+		const items = buildTimeline(messages);
+		expect(items.map((item) => item.kind)).toEqual([
+			'event',
+			'thought',
+			'tool',
+			'reply',
+			'message',
+		]);
+		expect(items[2]).toMatchObject({
+			kind: 'tool',
+			name: 'close_advisory',
+			action: 'closed the advisory',
+			state: 'done',
 		});
-		expect(html).not.toContain('<img src=x');
-		expect(html).not.toContain('<script>alert(1)</script>');
-		expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
-		expect(escapeHtml(`"'<>&`)).toBe('&quot;&#39;&lt;&gt;&amp;');
+		expect(items[3]).toMatchObject({
+			kind: 'reply',
+			text: 'Closed it as not a vulnerability.',
+		});
+		expect(items[4]).toMatchObject({
+			kind: 'message',
+			author: 'matthew@example.com',
+			body: 'Why did you close it?',
+		});
+		expect(JSON.stringify(items)).not.toContain('internal plumbing');
 	});
 
-	it('links sessions by their encoded id', () => {
-		expect(sessionPath(session.id)).toBe(
-			'/dash/s/advisory%3A456%3AGHSA-ff38-p3qj-4pmf',
+	it('names who caused an event', () => {
+		const [event] = buildTimeline([
+			{
+				id: 'e',
+				role: 'system',
+				purpose: 'dispatch',
+				signal: { attributes: { category: 'advisory_comment' } },
+				parts: [
+					{
+						type: 'text',
+						text: renderEventPrompt('advisory_comment', {
+							comments: [{ author: 'reporter', body: 'But…' }],
+						}),
+					},
+				],
+			},
+		]);
+		expect(event).toMatchObject({
+			kind: 'event',
+			actor: '@reporter',
+			action: 'replied on the advisory',
+		});
+	});
+
+	it('describes tools in words, with what they posted', () => {
+		expect(
+			describeTool('comment_on_advisory', { body: 'We are closing this.' }),
+		).toMatchObject({
+			action: 'commented on the advisory',
+			preview: 'We are closing this.',
+		});
+		expect(
+			describeTool('report_triage', { verdict: 'not-vulnerability' }),
+		).toMatchObject({ detail: 'not vulnerability', icon: 'flag' });
+		expect(describeTool('bash', { command: 'ls\nrm -rf /' })).toMatchObject({
+			action: 'ran',
+			detail: 'ls',
+		});
+		expect(describeTool('mystery', {})).toMatchObject({
+			action: 'used',
+			detail: 'mystery',
+		});
+	});
+
+	it('marks running and failed tool calls', () => {
+		const items = buildTimeline([
+			{
+				id: 'a',
+				role: 'assistant',
+				parts: [
+					{
+						type: 'dynamic-tool',
+						toolName: 'get_advisory',
+						toolCallId: 'r',
+						state: 'input-available',
+						input: {},
+					},
+					{
+						type: 'dynamic-tool',
+						toolName: 'get_advisory',
+						toolCallId: 'f',
+						state: 'output-error',
+						input: {},
+						errorText: 'boom',
+					},
+				],
+			},
+		]);
+		expect(items.map((item) => item.kind === 'tool' && item.state)).toEqual([
+			'running',
+			'failed',
+		]);
+	});
+
+	it('knows when work is still in flight', () => {
+		const transcript = detail(false).transcript;
+		if (!transcript) throw new Error('fixture has a transcript');
+		expect(hasUnsettledWork(transcript)).toBe(true);
+		expect(
+			hasUnsettledWork({
+				messages,
+				settlements: [{ submissionId: 's1' }, { submissionId: 's2' }],
+			}),
+		).toBe(false);
+	});
+
+	it('trims long strings before embedding them in the page', () => {
+		const [message] = trimMessages(
+			[
+				{
+					id: 'a',
+					role: 'assistant',
+					parts: [
+						{
+							type: 'dynamic-tool',
+							toolName: 'list_repository_advisories',
+							toolCallId: 't',
+							state: 'output-available',
+							input: {},
+							output: 'x'.repeat(50_000),
+						},
+						{ type: 'text', text: 'y'.repeat(50_000) },
+					],
+				},
+			],
+			1_000,
 		);
+		const [tool, text] = message?.parts ?? [];
+		expect(String((tool as { output: string }).output).length).toBeLessThan(
+			1_100,
+		);
+		expect(String((text as { text: string }).text).length).toBeLessThan(1_100);
+	});
+});
+
+describe('dash markdown', () => {
+	it('parses the subset the agent writes', () => {
+		expect(
+			parseMarkdown(
+				'Closed as a **duplicate**.\n\n- one `x`\n- two\n\n```\ncode\n```',
+			),
+		).toEqual([
+			{
+				type: 'paragraph',
+				children: [
+					{ type: 'text', text: 'Closed as a ' },
+					{ type: 'strong', children: [{ type: 'text', text: 'duplicate' }] },
+					{ type: 'text', text: '.' },
+				],
+			},
+			{
+				type: 'list',
+				ordered: false,
+				items: [
+					[
+						{ type: 'text', text: 'one ' },
+						{ type: 'code', text: 'x' },
+					],
+					[{ type: 'text', text: 'two' }],
+				],
+			},
+			{ type: 'code', text: 'code' },
+		]);
 	});
 
-	it('renders events, tool calls, replies, and dash messages', () => {
-		const html = renderTranscript(detail(false).transcript?.messages ?? []);
-		expect(html).toContain('Security advisory');
-		expect(html).toContain('<code>close_advisory</code>');
-		expect(html).toContain('Closed it as not a vulnerability.');
-		expect(html).toContain('Thinking');
-		expect(html).toContain('matthew@example.com');
-		expect(html).toContain('Why did you close it?');
-		expect(html).not.toContain('internal plumbing');
+	it('keeps HTML as text and only links http(s)', () => {
+		expect(parseInline('<img src=x onerror=alert(1)>')).toEqual([
+			{ type: 'text', text: '<img src=x onerror=alert(1)>' },
+		]);
+		expect(parseInline('[click](javascript:alert(1))')).toEqual([
+			{ type: 'text', text: '[click](javascript:alert(1))' },
+		]);
+		expect(safeHref('data:text/html,hi')).toBeNull();
+		expect(parseInline('see https://github.com/withastro/astro.')).toEqual([
+			{ type: 'text', text: 'see ' },
+			{
+				type: 'link',
+				href: 'https://github.com/withastro/astro',
+				children: [
+					{ type: 'text', text: 'https://github.com/withastro/astro' },
+				],
+			},
+			{ type: 'text', text: '.' },
+		]);
 	});
 
-	it('disables the chat box while the agent is working', () => {
-		const idle = renderPage({
-			sessions: [session],
-			selected: detail(false),
-			identity: 'me',
-			now,
-		});
-		const busy = renderPage({
-			sessions: [session],
-			selected: detail(true),
-			identity: 'me',
-			now,
-		});
-		expect(idle).toMatch(/<textarea[^>]*required/);
-		expect(busy).toMatch(/<textarea[^>]*disabled/);
-		expect(busy).toContain('Factory is working');
+	it('leaves snake_case and lone asterisks alone', () => {
+		expect(parseInline('list_repository_advisories * 2')).toEqual([
+			{ type: 'text', text: 'list_repository_advisories * 2' },
+		]);
+	});
+});
+
+describe('dash formatting', () => {
+	it('links sessions by their encoded id, and decodes it back', () => {
+		const path = sessionPath(session.id);
+		expect(path).toBe('/dash/s/advisory%3A456%3AGHSA-ff38-p3qj-4pmf');
+		expect(decodeParam(path.split('/').at(-1))).toBe(session.id);
+		expect(decodeParam('%E0%A4%A')).toBe('%E0%A4%A');
 	});
 
 	it('extracts the event JSON from a prompt', () => {
@@ -165,11 +344,55 @@ describe('dash rendering', () => {
 		expect(extractEventJson('no json here')).toBeNull();
 	});
 
-	it('formats relative times', () => {
+	it('formats times, durations, keys, and initials', () => {
 		expect(relativeTime('2026-12-14T11:59:30Z', now)).toBe('just now');
 		expect(relativeTime('2026-12-14T11:30:00Z', now)).toBe('30m ago');
 		expect(relativeTime('2026-12-13T12:00:00Z', now)).toBe('24h ago');
 		expect(relativeTime('2026-12-01T12:00:00Z', now)).toBe('13d ago');
+		expect(formatDuration(581)).toBe('581ms');
+		expect(formatDuration(2_745)).toBe('2.7s');
+		expect(formatDuration(430_378)).toBe('7m 10s');
+		expect(subjectKey('advisory GHSA-ff38-p3qj-4pmf')).toBe(
+			'GHSA-ff38-p3qj-4pmf',
+		);
+		expect(initials('matthew.phillips@astro.build')).toBe('MP');
+		expect(initials('fks@astro.build')).toBe('F');
+	});
+});
+
+describe('dash conversation proxy', () => {
+	const url = (path: string) => new URL(`https://factory.internal${path}`);
+
+	it('maps reads to the agent router, passing only known parameters', () => {
+		const read = conversationRead(
+			'GET',
+			url(
+				'/conversations/advisory%3A456%3AGHSA-ff38?view=updates&offset=-1&live=sse&uid=x',
+			),
+		);
+		expect(read.ok).toBe(true);
+		if (!read.ok) return;
+		expect(read.sessionId).toBe('advisory:456:GHSA-ff38');
+		expect(read.target.pathname).toBe('/advisory%3A456%3AGHSA-ff38');
+		expect([...read.target.searchParams.keys()]).toEqual([
+			'view',
+			'offset',
+			'live',
+		]);
+	});
+
+	it('refuses writes and other paths', () => {
+		expect(
+			conversationRead('POST', url('/conversations/advisory%3A1%3AG')),
+		).toEqual({ ok: false, status: 405 });
+		expect(conversationRead('GET', url('/conversations/a/abort'))).toEqual({
+			ok: false,
+			status: 404,
+		});
+		expect(conversationRead('GET', url('/sessions'))).toEqual({
+			ok: false,
+			status: 404,
+		});
 	});
 });
 
@@ -212,7 +435,7 @@ describe('dash access', () => {
 		).toBeUndefined();
 	});
 
-	it('checks the Origin of form posts', () => {
+	it('checks the Origin of writes', () => {
 		expect(
 			isSameOrigin(
 				request('https://factory1.astro.build/dash/s/x/messages', {

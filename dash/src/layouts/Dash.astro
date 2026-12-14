@@ -1,0 +1,51 @@
+---
+import '@fontsource-variable/inter';
+import '../styles/dash.css';
+import { BASE } from '../lib/format.ts';
+
+interface Props {
+	title: string;
+	sessionCount: number;
+}
+
+const { title, sessionCount } = Astro.props;
+const identity = Astro.locals.identity;
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex" />
+		<link rel="icon" type="image/svg+xml" href={`${BASE}/favicon.svg`} />
+		<title>{title}</title>
+	</head>
+	<body>
+		<div class="app">
+			<nav class="nav" aria-label="Factory">
+				<a class="workspace" href={BASE}>
+					<span class="logo">
+						<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M1 11V5l3 2V5l3 2V1h4v10z"></path></svg>
+					</span>
+					Factory
+				</a>
+				<a class="nav-item" href={BASE} aria-current="page">
+					<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.25 3.6 3.4a1 1 0 0 1 1-.65h6.8a1 1 0 0 1 1 .65L14 9.25V12a1.25 1.25 0 0 1-1.25 1.25H3.25A1.25 1.25 0 0 1 2 12z"></path><path d="M2 9.25h3.25l.75 1.5h4l.75-1.5H14"></path></svg>
+					Sessions
+					<span class="count">{sessionCount}</span>
+				</a>
+				<div class="nav-section">Agents</div>
+				<span class="nav-item">
+					<span class="logo"><svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M1 11V5l3 2V5l3 2V1h4v10z"></path></svg></span>
+					Factory
+				</span>
+				<div class="nav-footer" title="Signed in with Cloudflare Access">
+					<span class="avatar">{identity.slice(0, 1).toUpperCase()}</span>
+					<span>{identity}</span>
+				</div>
+			</nav>
+			<slot />
+		</div>
+	</body>
+</html>
