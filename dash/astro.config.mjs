@@ -10,6 +10,7 @@ import { defineConfig } from 'astro/config';
  * Astro's CSP doesn't hash, which blocks every island. Hash the exact
  * script the installed Solid generates, so this tracks Solid upgrades.
  */
+/** @type {`sha256-${string}`} */
 const solidHydrationHash = `sha256-${createHash('sha256')
 	.update(
 		generateHydrationScript()
@@ -35,7 +36,8 @@ export default defineConfig({
 			directives: [
 				"default-src 'none'",
 				"connect-src 'self'",
-				"img-src 'self' data:",
+				// GitHub avatars: github.com/<login>.png redirects to the CDN.
+				"img-src 'self' data: https://github.com https://avatars.githubusercontent.com",
 				"font-src 'self'",
 				"base-uri 'none'",
 				"form-action 'self'",

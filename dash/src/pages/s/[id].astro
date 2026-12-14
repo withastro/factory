@@ -4,6 +4,7 @@ import { SessionView } from '../../components/SessionView.tsx';
 import Dash from '../../layouts/Dash.astro';
 import { factory } from '../../lib/factory.ts';
 import { decodeParam } from '../../lib/format.ts';
+import { displayName } from '../../lib/identity.ts';
 import { trimMessages } from '../../lib/timeline.ts';
 
 const id = decodeParam(Astro.params.id);
@@ -32,7 +33,7 @@ const conversation = detail?.transcript
 					client:load
 					session={detail.session}
 					conversation={conversation}
-					identity={Astro.locals.identity}
+					identity={displayName(Astro.locals.identity, Astro.locals.githubLogin)}
 					now={now}
 				/>
 			) : (

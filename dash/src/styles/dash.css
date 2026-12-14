@@ -809,6 +809,11 @@ a.property:hover {
 	flex: none;
 }
 
+img.avatar {
+	object-fit: cover;
+	background: #e9e8ea;
+}
+
 .avatar.agent {
 	border-radius: 5px;
 	background: var(--accent);

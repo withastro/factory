@@ -1,7 +1,8 @@
 ---
 import '@fontsource-variable/inter';
 import '../styles/dash.css';
-import { BASE } from '../lib/format.ts';
+import { BASE, githubAvatarUrl, initials } from '../lib/format.ts';
+import { displayName } from '../lib/identity.ts';
 
 interface Props {
 	title: string;
@@ -9,7 +10,8 @@ interface Props {
 }
 
 const { title, sessionCount } = Astro.props;
-const identity = Astro.locals.identity;
+const identity = displayName(Astro.locals.identity, Astro.locals.githubLogin);
+const avatar = githubAvatarUrl(identity);
 ---
 
 <!doctype html>
@@ -41,7 +43,11 @@ const identity = Astro.locals.identity;
 					Factory
 				</span>
 				<div class="nav-footer" title="Signed in with Cloudflare Access">
-					<span class="avatar">{identity.slice(0, 1).toUpperCase()}</span>
+					{avatar ? (
+						<img class="avatar" src={avatar} alt="" width="20" height="20" />
+					) : (
+						<span class="avatar">{initials(identity)}</span>
+					)}
 					<span>{identity}</span>
 				</div>
 			</nav>

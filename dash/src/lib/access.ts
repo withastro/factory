@@ -12,10 +12,12 @@ export interface AccessConfig {
 	audience: string | undefined;
 	/** Local development only; see `devIdentity`. */
 	devIdentity?: string | undefined;
+	/** Local development only: the GitHub login for the dev identity. */
+	devGitHubLogin?: string | undefined;
 }
 
 export type AccessResult =
-	| { ok: true; identity: string }
+	| { ok: true; identity: string; githubLogin?: string }
 	| { ok: false; status: 401 | 403 | 500; reason: string };
 
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
@@ -25,7 +27,12 @@ export async function verifyAccess(
 	config: AccessConfig,
 ): Promise<AccessResult> {
 	const dev = devIdentity(request, config);
-	if (dev) return { ok: true, identity: dev };
+	if (dev) {
+		const login = config.devGitHubLogin?.trim();
+		return login
+			? { ok: true, identity: dev, githubLogin: login }
+			: { ok: true, identity: dev };
+	}
 
 	const audience = config.audience?.trim();
 	const teamDomain = config.teamDomain?.trim().replace(/\/$/, '');

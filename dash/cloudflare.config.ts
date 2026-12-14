@@ -42,6 +42,9 @@ export default defineConfig((ctx) => ({
 						DASH_DEV_IDENTITY: bindings.text(
 							process.env.DASH_DEV_IDENTITY ?? 'dev@localhost',
 						),
+						DASH_DEV_GITHUB_LOGIN: bindings.text(
+							process.env.DASH_DEV_GITHUB_LOGIN ?? 'octocat',
+						),
 					}
 				: {}),
 		},

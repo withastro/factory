@@ -1,6 +1,8 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { createAgentRouter } from '@flue/runtime/routing';
+import { App } from 'octokit';
 import type { WorkerEnv } from '../env.ts';
+import { credentialsFromWorkerEnv } from '../github/client.ts';
 import { FactoryAgent } from './agents/factory-agent.ts';
 import { renderEventPrompt } from './categories.ts';
 import { conversationRead } from './conversation-proxy.ts';
@@ -15,6 +17,13 @@ import {
 import { SESSION_INDEX_NAME } from './session-index.ts';
 import { isRunning } from './session-status.ts';
 import { startAgentEvent } from './start.ts';
+
+/** The org whose App installation resolves dash users' GitHub logins. */
+const GITHUB_ORG = 'withastro';
+
+/** GitHub user ID -> login, per isolate. Logins rarely change. */
+const loginCache = new Map<number, { login: string; expires: number }>();
+const LOGIN_TTL_MS = 6 * 60 * 60 * 1000;
 
 /**
  * The dash's view into agent sessions, exposed only as an entrypoint on a
@@ -103,6 +112,39 @@ export class DashApi extends WorkerEntrypoint<WorkerEnv> implements DashApiRpc {
 		// Show it as running right away, before the workflow gets to it.
 		await this.index().eventStarted(id, 'dash_message');
 		return { ok: true };
+	}
+
+	async githubLogin(id: number): Promise<string | null> {
+		if (!Number.isSafeInteger(id) || id <= 0) return null;
+		const cached = loginCache.get(id);
+		if (cached && cached.expires > Date.now()) return cached.login;
+		try {
+			const credentials = credentialsFromWorkerEnv(this.env);
+			const app = new App({
+				appId: credentials.appId,
+				privateKey: credentials.privateKey,
+			});
+			const { data: installation } =
+				await app.octokit.rest.apps.getOrgInstallation({ org: GITHUB_ORG });
+			const client = await app.getInstallationOctokit(installation.id);
+			const { data: user } = await client.request('GET /user/{account_id}', {
+				account_id: id,
+			});
+			const login = typeof user.login === 'string' ? user.login : null;
+			if (login) {
+				loginCache.set(id, { login, expires: Date.now() + LOGIN_TTL_MS });
+			}
+			return login;
+		} catch (error) {
+			console.warn(
+				JSON.stringify({
+					message: 'Could not resolve GitHub login for dash user',
+					id,
+					error: error instanceof Error ? error.message : String(error),
+				}),
+			);
+			return null;
+		}
 	}
 
 	private async readTranscript(id: string): Promise<SessionTranscript | null> {

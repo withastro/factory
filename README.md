@@ -339,6 +339,12 @@ conversation routes for indexed sessions (`view=history` and
 `/dash/api/conversations/:id`, and the browser follows them with
 `@flue/sdk`'s `observe()`. Writes only go through `DashApi.sendMessage`.
 
+Maintainers show up by GitHub login and avatar. Access's JWT only carries
+an email, so the dash asks Access's `get-identity` endpoint (with the
+user's own `CF_Authorization` cookie) for their GitHub user ID, and
+`DashApi.githubLogin` resolves it with the factory's GitHub App. Chat
+messages are signed `@login`; if the lookup fails, the email is used.
+
 The dash holds no credentials. It reaches the factory Worker's `DashApi`
 entrypoint over a service binding (not on any public route). Like the
 telemetry dashboard, it verifies the Access JWT itself
@@ -356,7 +362,8 @@ Setup:
    `pnpm run deploy:dash` (`cf deploy`). The dash's route takes precedence over
    the factory's custom domain for `/dash*` only.
 
-Locally, `DASH_DEV_IDENTITY=you@example.com pnpm dev:dash` skips Access (for
+Locally, `DASH_DEV_IDENTITY=you@example.com pnpm dev:dash` (and optionally
+`DASH_DEV_GITHUB_LOGIN`, default `octocat`) skips Access (for
 `localhost` requests only) and serves scripted fixtures instead of the
 factory (`dash/src/lib/fixtures.ts`): finished, failed, and live-streaming
 sessions, and a scripted reply to anything you send. Local dev never touches
