@@ -92,6 +92,10 @@ export function categorizeRepositoryAdvisory(
 /**
  * The message an event delivers: its category, the instruction to run the
  * matching skill, and the event itself as JSON.
+ *
+ * Angle brackets in the JSON are written as `\u003c`/`\u003e`: the agent
+ * sees signals as XML-tagged blocks, and reporter text must not be able to
+ * look like a tag (say, a fake maintainer message). The JSON stays valid.
  */
 export function renderEventPrompt(
 	category: AgentEventCategory,
@@ -103,7 +107,9 @@ export function renderEventPrompt(
 		'----',
 		'',
 		'```json',
-		JSON.stringify(event, null, 2),
+		JSON.stringify(event, null, 2)
+			.replaceAll('<', '\\u003c')
+			.replaceAll('>', '\\u003e'),
 		'```',
 	].join('\n');
 }

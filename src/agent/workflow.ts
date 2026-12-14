@@ -88,7 +88,7 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 			);
 			if ('skip' in prepared) return skip(prepared.skip);
 			const discord = await step.do('announce in Discord', API_STEP, async () =>
-				this.announce(event, prepared.advisoryUrl),
+				this.announce(event),
 			);
 			initialData = { ...prepared.input, discord };
 			startsSession = true;
@@ -226,10 +226,7 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 	}
 
 	/** The same announcement and thread the advisory pipeline always posted. */
-	private async announce(
-		event: AgentEvent,
-		advisoryUrl: string,
-	): Promise<DiscordThread | null> {
+	private async announce(event: AgentEvent): Promise<DiscordThread | null> {
 		const destination = discordDestinationFromEnv(this.env);
 		if (!destination) {
 			console.warn(
@@ -260,7 +257,7 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 		const threadId = await discord.startThread(
 			destination.channelId,
 			message.id,
-			formatThreadName({ ...advisory, url: advisoryUrl }),
+			formatThreadName(advisory),
 		);
 		return {
 			channelId: destination.channelId,
