@@ -263,6 +263,13 @@ other capability works exactly as before.
   asks), `report_triage`, `notify_maintainers`, and `prepare_workspace`. The sandbox is attached only
   after `prepare_workspace`, holds no credentials (same clone model as triage),
   and is torn down when the agent finishes each event.
+- **Research tools**, in both advisory and issue sessions, are read-only and
+  scoped to the session's repository: `search_issues` (GitHub search over
+  issues and pull requests, filtered by type, state, and date) and
+  `read_issue` (any issue or pull request with its conversation; for a pull
+  request also its merge commit, changed files, and optionally the diff).
+  Together with the checkout's git history, they let the agent answer
+  maintainers' questions about earlier reports and fixes.
 - **Pull requests** (`open_pull_request`): when a maintainer asks for a fix
   from the dash, the agent edits the checkout and calls the tool. Worker
   code commits and pushes a `factory/<slug>` branch (tokens only in single
