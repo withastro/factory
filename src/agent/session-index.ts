@@ -50,6 +50,10 @@ export class SessionIndex extends DurableObject {
 		if (!columns.includes('verdict')) {
 			this.sql.exec('ALTER TABLE sessions ADD COLUMN verdict TEXT');
 		}
+		// NULL: never read; '': read, and the issue has no status label.
+		if (!columns.includes('triage_status')) {
+			this.sql.exec('ALTER TABLE sessions ADD COLUMN triage_status TEXT');
+		}
 	}
 
 	/** Create the session row, or leave an existing one as it is. */
@@ -146,6 +150,34 @@ export class SessionIndex extends DurableObject {
 		);
 	}
 
+	/**
+	 * An issue's triage status from its labels (null for none). Doesn't touch
+	 * the list order. Returns whether the session exists.
+	 */
+	async setTriageStatus(id: string, status: string | null): Promise<boolean> {
+		this.sql.exec(
+			'UPDATE sessions SET triage_status = ? WHERE id = ?',
+			(status ?? '').slice(0, 50),
+			id,
+		);
+		return (await this.getSession(id)) !== null;
+	}
+
+	/** Issue sessions whose triage status was never read, for a backfill. */
+	async sessionsWithoutTriageStatus(limit = 50): Promise<SessionTarget[]> {
+		return this.sql
+			.exec(
+				`SELECT target FROM sessions WHERE triage_status IS NULL AND id LIKE 'issue:%' ORDER BY updated_at DESC LIMIT ?`,
+				limit,
+			)
+			.toArray()
+			.flatMap((row) =>
+				typeof row.target === 'string'
+					? [JSON.parse(row.target) as SessionTarget]
+					: [],
+			);
+	}
+
 	async getSession(id: string): Promise<SessionSummary | null> {
 		const rows = this.sql
 			.exec('SELECT * FROM sessions WHERE id = ?', id)
@@ -192,6 +224,10 @@ function toSummary(row: Record<string, SqlStorageValue>): SessionSummary {
 		kind: sessionKind(text(row.category)),
 		assignees: parseAssignees(row.assignees),
 		verdict: typeof row.verdict === 'string' ? row.verdict : null,
+		triageStatus:
+			typeof row.triage_status === 'string' && row.triage_status
+				? row.triage_status
+				: null,
 		lastCategory: text(row.last_category),
 		repository: text(row.repository),
 		subject: text(row.subject),

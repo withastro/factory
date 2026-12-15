@@ -22,6 +22,9 @@ import {
 	SORT_LABELS,
 	type SortOrder,
 	type StatusFilter,
+	TRIAGE_LABELS,
+	TRIAGE_NONE,
+	triageLabel,
 	VERDICT_LABELS,
 	verdictLabel,
 } from '../lib/list-query.ts';
@@ -137,6 +140,9 @@ export function SessionList(props: {
 	const showVerdict = () =>
 		props.view !== 'issues' &&
 		(options().hasAdvisories || query().verdict !== null);
+	const showTriage = () =>
+		props.view !== 'advisories' &&
+		(options().hasIssues || query().triage !== null);
 	/** Logins to offer, including one from the URL that isn't in the list. */
 	const assigneeLogins = () => {
 		const current = query().assignee;
@@ -258,6 +264,24 @@ export function SessionList(props: {
 						</For>
 					</select>
 				</Show>
+				<Show when={showTriage()}>
+					<select
+						class={chipClass(query().triage !== null)}
+						aria-label="Triage status"
+						value={query().triage ?? ''}
+						onChange={(event) =>
+							update({ triage: event.currentTarget.value || null })
+						}
+					>
+						<option value="">Any triage status</option>
+						<For each={Object.keys(TRIAGE_LABELS)}>
+							{(status) => (
+								<option value={status}>{triageLabel(status)}</option>
+							)}
+						</For>
+						<option value={TRIAGE_NONE}>No status</option>
+					</select>
+				</Show>
 				<Show when={showVerdict()}>
 					<select
 						class={chipClass(query().verdict !== null)}
@@ -347,6 +371,13 @@ export function SessionList(props: {
 												<span class="key">{subjectKey(session().subject)}</span>
 												<span class="dim">·</span>
 												<span>{session().repository}</span>
+												<Show when={session().triageStatus}>
+													{(status) => (
+														<span class={`verdict triage-${status()}`}>
+															{triageLabel(status())}
+														</span>
+													)}
+												</Show>
 												<Show when={session().verdict}>
 													{(verdict) => (
 														<span class={`verdict verdict-${verdict()}`}>

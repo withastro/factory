@@ -5,6 +5,7 @@ import type { WorkerEnv } from '../env.ts';
 import { credentialsFromWorkerEnv } from '../github/client.ts';
 import { FactoryAgent } from './agents/factory-agent.ts';
 import { renderEventPrompt } from './categories.ts';
+import { issueSessionId } from './contracts.ts';
 import { conversationRead } from './conversation-proxy.ts';
 import {
 	type DashApiRpc,
@@ -18,6 +19,7 @@ import {
 import { SESSION_INDEX_NAME } from './session-index.ts';
 import { isRunning } from './session-status.ts';
 import { startAgentEvent } from './start.ts';
+import { refreshTriageStatus } from './triage-status.ts';
 
 /** The org whose App installation resolves dash users' GitHub logins. */
 const GITHUB_ORG = 'withastro';
@@ -28,6 +30,7 @@ const LOGIN_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** Advisory verdicts from before they were indexed are filled in once per isolate. */
 let verdictsBackfilled = false;
+let triageStatusesBackfilled = false;
 
 /**
  * The dash's view into agent sessions, exposed only as an entrypoint on a
@@ -78,6 +81,10 @@ export class DashApi extends WorkerEntrypoint<WorkerEnv> implements DashApiRpc {
 			verdictsBackfilled = true;
 			await this.backfillVerdicts(sessions);
 		}
+		if (!triageStatusesBackfilled) {
+			triageStatusesBackfilled = true;
+			await this.backfillTriageStatuses(sessions);
+		}
 		return sessions;
 	}
 
@@ -85,6 +92,29 @@ export class DashApi extends WorkerEntrypoint<WorkerEnv> implements DashApiRpc {
 	 * Advisories that reported before verdicts were indexed: read the verdict
 	 * from their transcripts once per isolate. Fills in the returned list too.
 	 */
+	/**
+	 * Issue sessions from before triage statuses were indexed: read their
+	 * labels once per isolate. Fills in the returned list too.
+	 */
+	private async backfillTriageStatuses(
+		sessions: SessionSummary[],
+	): Promise<void> {
+		const targets = await this.index().sessionsWithoutTriageStatus();
+		await Promise.all(
+			targets.map(async (target) => {
+				if (target.subject.type !== 'issue') return;
+				const status = await refreshTriageStatus(this.env, {
+					...target,
+					issueNumber: target.subject.number,
+				});
+				if (status === undefined) return;
+				const id = issueSessionId(target.repositoryId, target.subject.number);
+				const session = sessions.find((entry) => entry.id === id);
+				if (session) session.triageStatus = status;
+			}),
+		);
+	}
+
 	private async backfillVerdicts(sessions: SessionSummary[]): Promise<void> {
 		const missing = sessions.filter(
 			(session) => session.kind === 'advisory' && session.verdict === null,

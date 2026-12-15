@@ -59,6 +59,7 @@ import {
 } from './contracts.ts';
 import { decideIssueEvent } from './issue-events.ts';
 import { SESSION_INDEX_NAME } from './session-index.ts';
+import { refreshTriageStatus } from './triage-status.ts';
 
 const API_STEP = {
 	retries: { limit: 3, delay: '5 seconds', backoff: 'exponential' },
@@ -498,6 +499,9 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 			subject.number,
 			formatFailureComment(reason, attempt),
 		);
+		await this.env.SESSION_INDEX.getByName(SESSION_INDEX_NAME)
+			.setTriageStatus(event.sessionId, 'failed')
+			.catch(() => false);
 	}
 
 	/**
@@ -528,6 +532,16 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 		await index.setAssignees(
 			event.sessionId,
 			(issue.assignees ?? []).map((user) => user.login),
+		);
+		await refreshTriageStatus(
+			this.env,
+			{ ...event, issueNumber: subject.number },
+			{
+				client,
+				labels: issue.labels.map((label) =>
+					typeof label === 'string' ? label : (label.name ?? ''),
+				),
+			},
 		);
 		if (normalizeIssueState(issue.state) === 'closed') {
 			await index.setArchived(event.sessionId, true);

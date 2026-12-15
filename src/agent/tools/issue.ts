@@ -126,6 +126,23 @@ export function useIssueTools(
 		};
 	};
 
+	/** Keep the dash's triage status in step with the label. Best effort. */
+	const indexStatus = async (status: string | null) => {
+		try {
+			await workerEnv.SESSION_INDEX.getByName(
+				SESSION_INDEX_NAME,
+			).setTriageStatus(input.sessionId, status);
+		} catch (error) {
+			console.warn(
+				JSON.stringify({
+					message: 'Could not index the issue triage status',
+					sessionId: input.sessionId,
+					error: error instanceof Error ? error.message : String(error),
+				}),
+			);
+		}
+	};
+
 	const setStatusLabel = async (label: string) => {
 		const client = await github();
 		const { labels } = await triageConfig();
@@ -144,6 +161,7 @@ export function useIssueTools(
 			allTriageLabels(labels),
 			label,
 		);
+		await indexStatus(issueStatusFromLabels([label], labels));
 	};
 
 	useTool({
@@ -435,6 +453,7 @@ export function useIssueTools(
 						issueNumber,
 						labels.inProgress,
 					);
+					await indexStatus(null);
 				}
 			}
 			if (state.working) setState((current) => ({ ...current, working: null }));

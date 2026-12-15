@@ -21,7 +21,7 @@ import {
 	statusLabel,
 	subjectKey,
 } from '../lib/format.ts';
-import { verdictLabel } from '../lib/list-query.ts';
+import { triageLabel, verdictLabel } from '../lib/list-query.ts';
 import { buildTimeline } from '../lib/timeline.ts';
 import { Composer } from './Composer.tsx';
 import {
@@ -248,6 +248,16 @@ export function SessionView(props: SessionViewProps) {
 							)}
 							{categoryLabel(summary().category)}
 						</span>
+						<Show when={summary().triageStatus}>
+							{(status) => (
+								<span class="property">
+									<span class="muted">Triage</span>
+									<span class={`verdict triage-${status()}`}>
+										{triageLabel(status())}
+									</span>
+								</span>
+							)}
+						</Show>
 						<Show when={summary().verdict}>
 							{(verdict) => (
 								<span class="property">

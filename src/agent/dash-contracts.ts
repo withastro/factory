@@ -35,6 +35,12 @@ export interface SessionSummary {
 	 * recent `report_triage`. Null until the agent reports, and for issues.
 	 */
 	verdict: string | null;
+	/**
+	 * An issue's triage status, from its labels: one of the agent's statuses
+	 * (`needs_triage`, `fix_pending`, …) or the code-owned `in_progress` and
+	 * `failed`. Null when the issue has no status label, or it isn't known yet.
+	 */
+	triageStatus: string | null;
 	/** The category of the most recent event. */
 	lastCategory: string;
 	/** `owner/repo`. */
