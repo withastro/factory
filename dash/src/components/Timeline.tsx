@@ -1,4 +1,5 @@
 import { createSignal, For, Match, Show, Switch } from 'solid-js';
+import { sessionKind } from '../../../src/agent/dash-contracts.ts';
 import {
 	formatDuration,
 	formatJson,
@@ -12,6 +13,7 @@ import {
 	Alert,
 	Chevron,
 	FactoryMark,
+	IssueIcon,
 	Reply,
 	Shield,
 	Sparkle,
@@ -112,6 +114,8 @@ function EventRow(props: { item: Item<'event'>; now: number }) {
 			<span class="activity-icon accent">
 				{props.item.category === 'advisory_comment' ? (
 					<Reply size={13} />
+				) : sessionKind(props.item.category) === 'issue' ? (
+					<IssueIcon size={13} />
 				) : (
 					<Shield size={13} />
 				)}

@@ -6,8 +6,10 @@ import { factory } from '../../lib/factory.ts';
 import { decodeParam } from '../../lib/format.ts';
 import { displayName } from '../../lib/identity.ts';
 import { trimMessages } from '../../lib/timeline.ts';
+import { viewFromParam } from '../../lib/views.ts';
 
 const id = decodeParam(Astro.params.id);
+const view = viewFromParam(Astro.url.searchParams.get('view'));
 const [sessions, detail] = await Promise.all([
 	factory().listSessions(),
 	factory().getSession(id),
@@ -22,9 +24,16 @@ const conversation = detail?.transcript
 	: null;
 ---
 
-<Dash title={detail ? `${detail.session.title} · Factory` : 'Not found · Factory'} sessionCount={sessions.filter((session) => !session.archivedAt).length}>
+<Dash title={detail ? `${detail.session.title} · Factory` : 'Not found · Factory'} sessions={sessions} view={view}>
 	<section class="list-pane" aria-label="Sessions">
-		<SessionListIsland client:load sessions={sessions} selectedId={id} now={now} />
+		<SessionListIsland
+			client:load
+			sessions={sessions}
+			selectedId={id}
+			view={view}
+			login={Astro.locals.githubLogin}
+			now={now}
+		/>
 	</section>
 	<main class="detail">
 		{

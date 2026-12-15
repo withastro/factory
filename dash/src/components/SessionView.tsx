@@ -23,7 +23,14 @@ import {
 } from '../lib/format.ts';
 import { buildTimeline } from '../lib/timeline.ts';
 import { Composer } from './Composer.tsx';
-import { Alert, Archive, ExternalLink, Shield, StatusIcon } from './Icons.tsx';
+import {
+	Alert,
+	Archive,
+	ExternalLink,
+	IssueIcon,
+	Shield,
+	StatusIcon,
+} from './Icons.tsx';
 import { Timeline } from './Timeline.tsx';
 
 interface Conversation {
@@ -233,9 +240,21 @@ export function SessionView(props: SessionViewProps) {
 							{statusLabel(status())}
 						</span>
 						<span class="property">
-							<Shield size={12} />
+							{summary().kind === 'issue' ? (
+								<IssueIcon size={12} />
+							) : (
+								<Shield size={12} />
+							)}
 							{categoryLabel(summary().category)}
 						</span>
+						<Show when={summary().assignees.length > 0}>
+							<span class="property">
+								<span class="muted">Assignees</span>
+								{summary()
+									.assignees.map((login) => `@${login}`)
+									.join(', ')}
+							</span>
+						</Show>
 						<span class="property">{summary().repository}</span>
 						<span class="property">
 							<span class="muted">Started</span>

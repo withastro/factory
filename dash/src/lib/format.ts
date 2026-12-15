@@ -16,6 +16,8 @@ export function categoryLabel(category: string): string {
 	switch (category) {
 		case 'security_advisory':
 			return 'Security advisory';
+		case 'issue':
+			return 'Issue';
 		case 'advisory_comment':
 			return 'Advisory reply';
 		case 'dash_message':
@@ -57,7 +59,7 @@ export function statusLabel(status: DisplayStatus): string {
 
 /** The short id shown before a session title, like Linear's issue keys. */
 export function subjectKey(subject: string): string {
-	return subject.replace(/^advisory\s+/, '');
+	return subject.replace(/^(?:advisory|issue)\s+/, '');
 }
 
 export function relativeTime(iso: string | undefined, now: number): string {

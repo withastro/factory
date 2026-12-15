@@ -1,0 +1,15 @@
+---
+import ListPage from '../components/ListPage.astro';
+import { factory } from '../lib/factory.ts';
+import { viewFromParam } from '../lib/views.ts';
+
+// `/dash/mine`, `/dash/advisories`, `/dash/issues`. `/dash` itself is
+// index.astro; anything else isn't a view.
+const view = viewFromParam(Astro.params.view);
+if (view === 'all') {
+	return new Response('Not found.', { status: 404 });
+}
+const sessions = await factory().listSessions();
+---
+
+<ListPage view={view} sessions={sessions} />

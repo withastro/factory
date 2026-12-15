@@ -306,6 +306,17 @@ function eventSummary(
 					: `${action} a security advisory`,
 		};
 	}
+	if (category === 'issue' || category.startsWith('issue_')) {
+		const sender = typeof event?.sender === 'string' ? event.sender : null;
+		const action = typeof event?.action === 'string' ? event.action : null;
+		return {
+			actor: sender ? `@${sender}` : null,
+			action:
+				action && action !== 'opened'
+					? `${action} the issue`
+					: 'opened an issue',
+		};
+	}
 	if (category === 'advisory_comment') {
 		const comments = Array.isArray(event?.comments) ? event.comments : [];
 		const authors = [

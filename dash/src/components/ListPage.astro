@@ -1,0 +1,39 @@
+---
+import type { SessionSummary } from '../../../src/agent/dash-contracts.ts';
+import Dash from '../layouts/Dash.astro';
+import { VIEWS, type ViewId } from '../lib/views.ts';
+import { SessionList as SessionListIsland } from './SessionList.tsx';
+
+interface Props {
+	view: ViewId;
+	sessions: SessionSummary[];
+}
+
+const { view, sessions } = Astro.props;
+const now = Date.now();
+---
+
+<Dash title={view === 'all' ? 'Factory' : `${VIEWS[view].label} · Factory`} sessions={sessions} view={view}>
+	<section class="list-pane" aria-label={VIEWS[view].label}>
+		<SessionListIsland
+			client:load
+			sessions={sessions}
+			selectedId={null}
+			view={view}
+			login={Astro.locals.githubLogin}
+			now={now}
+		/>
+	</section>
+	<main class="detail">
+		<div class="placeholder-pane">
+			<div>
+				<strong>{sessions.length === 0 ? 'No sessions yet' : 'Select a session'}</strong>
+				<p>
+					{sessions.length === 0
+						? 'Factory starts a session when it handles an event, like a new security advisory.'
+						: 'Pick a session to see what Factory did and steer it.'}
+				</p>
+			</div>
+		</div>
+	</main>
+</Dash>

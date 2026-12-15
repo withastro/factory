@@ -7,10 +7,28 @@
 
 export type SessionStatus = 'running' | 'idle' | 'failed';
 
+/** What a session is about, for the dash's views. */
+export type SessionKind = 'advisory' | 'issue' | 'other';
+
+/** The kind of session an event category starts. */
+export function sessionKind(category: string): SessionKind {
+	if (category === 'security_advisory' || category.startsWith('advisory'))
+		return 'advisory';
+	if (category === 'issue' || category.startsWith('issue_')) return 'issue';
+	return 'other';
+}
+
 export interface SessionSummary {
 	id: string;
 	/** The category of the event that started the session. */
 	category: string;
+	/** What the session is about, derived from `category`. */
+	kind: SessionKind;
+	/**
+	 * GitHub logins assigned to the subject (an issue's assignees). Empty for
+	 * subjects without assignees, such as advisories.
+	 */
+	assignees: string[];
 	/** The category of the most recent event. */
 	lastCategory: string;
 	/** `owner/repo`. */
