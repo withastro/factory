@@ -49,6 +49,7 @@ import {
 	assigneeLogins,
 	categorizeIssueEvent,
 	categorizeRepositoryAdvisory,
+	labelNames,
 	type WebhookIssue,
 } from './agent/categories.ts';
 import type { AgentEvent } from './agent/contracts.ts';
@@ -116,6 +117,17 @@ export interface PersonaAssignmentIntent {
 }
 
 /** An issue's assignees changed; the dash shows them on its session. */
+/** An issue's labels changed: refresh its triage status in the dash. */
+export interface IssueLabelsIntent {
+	installationId: number;
+	repositoryId: number;
+	owner: string;
+	repo: string;
+	defaultBranch: string;
+	issueNumber: number;
+	labels: string[];
+}
+
 export interface IssueAssigneesIntent {
 	repositoryId: number;
 	issueNumber: number;
@@ -172,6 +184,7 @@ export type Dispatch =
 	| { kind: 'persona-assignment'; params: PersonaAssignmentIntent }
 	| { kind: 'author-activity'; params: AuthorActivityIntent }
 	| { kind: 'issue-assignees'; params: IssueAssigneesIntent }
+	| { kind: 'issue-labels'; params: IssueLabelsIntent }
 	| { kind: 'agent'; event: AgentEvent }
 	| { kind: 'pr-safety'; params: PrSafetyIntent }
 	| { kind: 'release-security'; params: ReleaseSecurityWorkflowParams }
@@ -373,6 +386,27 @@ export function routeDelivery(
 				repositoryId: repository.id,
 				issueNumber: payload.issue.number,
 				assignees: assigneeLogins(payload.issue.assignees),
+			},
+		};
+	}
+
+	if (
+		eventName === 'issues' &&
+		(payload.action === 'labeled' || payload.action === 'unlabeled')
+	) {
+		if (!payload.issue) {
+			return { kind: 'none', reason: 'The issues delivery has no issue.' };
+		}
+		return {
+			kind: 'issue-labels',
+			params: {
+				installationId: base.installationId,
+				repositoryId: repository.id,
+				owner: base.owner,
+				repo: base.repo,
+				defaultBranch: repository.default_branch,
+				issueNumber: payload.issue.number,
+				labels: labelNames(payload.issue.labels),
 			},
 		};
 	}

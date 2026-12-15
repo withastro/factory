@@ -12,6 +12,7 @@ import {
 import { issueSessionId } from '../agent/contracts.ts';
 import { SESSION_INDEX_NAME } from '../agent/session-index.ts';
 import { startAgentEvent } from '../agent/start.ts';
+import { refreshTriageStatus } from '../agent/triage-status.ts';
 import {
 	type AuthorWorkflowParams,
 	authorCoordinatorKey,
@@ -105,6 +106,12 @@ export const githubChannel = createGitHubChannel<AppHonoEnv>({
 				return dispatchPersonaAssignment(c.env, dispatch.params, delivery);
 			case 'author-activity':
 				return dispatchAuthorActivity(c.env, dispatch.params, delivery);
+			case 'issue-labels':
+				await refreshTriageStatus(c.env, dispatch.params, {
+					labels: dispatch.params.labels,
+				});
+				logAdmitted(delivery, 'issue-labels', 'updated');
+				return Response.json({ accepted: true, capability: 'issue-labels' });
 			case 'issue-assignees':
 				await updateIssueAssignees(c.env, dispatch.params);
 				logAdmitted(delivery, 'issue-assignees', 'updated');
@@ -640,6 +647,12 @@ function routedTarget(dispatch: Dispatch): Record<string, unknown> {
 				pullNumber: dispatch.params.pullNumber,
 				activity: dispatch.params.activity,
 			};
+		case 'issue-labels':
+			return {
+				repo: `${dispatch.params.owner}/${dispatch.params.repo}`,
+				issueNumber: dispatch.params.issueNumber,
+				labels: dispatch.params.labels,
+			};
 		case 'issue-assignees':
 			return {
 				repositoryId: dispatch.params.repositoryId,
@@ -689,6 +702,7 @@ function logAdmitted(
 	capability:
 		| 'review'
 		| 'issue-assignees'
+		| 'issue-labels'
 		| 'agent'
 		| 'release-security'
 		| 'pr-safety'

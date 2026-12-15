@@ -31,6 +31,7 @@ import {
 	type ListQuery,
 	listQueryParams,
 	parseListQuery,
+	TRIAGE_NONE,
 } from '../dash/src/lib/list-query.ts';
 import {
 	parseInline,
@@ -68,6 +69,7 @@ const session: SessionSummary = {
 	kind: 'advisory',
 	assignees: [],
 	verdict: null,
+	triageStatus: null,
 	lastCategory: 'security_advisory',
 	repository: 'withastro/astro',
 	subject: 'advisory GHSA-ff38-p3qj-4pmf',
@@ -643,6 +645,7 @@ describe('list filters', () => {
 			subject: 'issue #19081',
 			title: 'Glob loader ignores new files',
 			assignees: ['MatthewP'],
+			triageStatus: 'fix_pending',
 			createdAt: '2026-12-10T00:00:00Z',
 			updatedAt: '2026-12-14T10:00:00Z',
 		}),
@@ -698,9 +701,19 @@ describe('list filters', () => {
 		expect(ids({ assignee: ASSIGNEE_NONE })).toEqual(['c']);
 	});
 
-	it('filters by repository and verdict', () => {
+	it('filters by repository, verdict, and triage status', () => {
 		expect(ids({ repo: 'withastro/starlight' })).toEqual(['b']);
 		expect(ids({ verdict: 'vulnerability' })).toEqual(['c']);
+		expect(ids({ triage: 'fix_pending' })).toEqual(['a']);
+		// Issues without a status; the advisory never has one.
+		expect(ids({ triage: TRIAGE_NONE })).toEqual(['b']);
+		expect(
+			listQueryParams({ ...DEFAULT_QUERY, triage: 'fix_pending' }).toString(),
+		).toBe('triage=fix_pending');
+		expect(parseListQuery(new URLSearchParams('triage=none')).triage).toBe(
+			'none',
+		);
+		expect(isNarrowed({ ...DEFAULT_QUERY, triage: 'none' })).toBe(true);
 	});
 
 	it('searches titles, numbers, GHSA ids, and repositories', () => {
@@ -724,6 +737,7 @@ describe('list filters', () => {
 			repositories: ['withastro/astro', 'withastro/starlight'],
 			verdicts: ['vulnerability'],
 			hasAdvisories: true,
+			hasIssues: true,
 		});
 	});
 

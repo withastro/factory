@@ -24,6 +24,8 @@ export interface ListQuery {
 	repo: string | null;
 	/** An advisory verdict, or null for any. */
 	verdict: string | null;
+	/** An issue triage status, `none` for none, or null for any. */
+	triage: string | null;
 	/** Free text matched against title, number or GHSA id, and repository. */
 	q: string;
 	sort: SortOrder;
@@ -34,6 +36,7 @@ export const DEFAULT_QUERY: ListQuery = {
 	assignee: null,
 	repo: null,
 	verdict: null,
+	triage: null,
 	q: '',
 	sort: 'updated',
 };
@@ -57,6 +60,28 @@ export function verdictLabel(verdict: string): string {
 	return VERDICT_LABELS[verdict] ?? verdict.replaceAll('-', ' ');
 }
 
+/** `triage` value for issues without a status label. */
+export const TRIAGE_NONE = 'none';
+
+/** Issue triage statuses, in the order they're offered. */
+export const TRIAGE_LABELS: Record<string, string> = {
+	needs_triage: 'Needs triage',
+	in_progress: 'In progress',
+	needs_reproduction: 'Needs reproduction',
+	unable_to_reproduce: 'Unable to reproduce',
+	fix_pending: 'Fix pending',
+	fix_rejected: 'Fix rejected',
+	fix_verified: 'Fix verified',
+	unable_to_fix: 'Unable to fix',
+	not_actionable: 'Not actionable',
+	skipped: 'Skipped',
+	failed: 'Failed',
+};
+
+export function triageLabel(status: string): string {
+	return TRIAGE_LABELS[status] ?? status.replaceAll('_', ' ');
+}
+
 export const SORT_LABELS: Record<SortOrder, string> = {
 	updated: 'Recently updated',
 	newest: 'Newest',
@@ -75,6 +100,7 @@ export function parseListQuery(params: URLSearchParams): ListQuery {
 		assignee: text('assignee', 100),
 		repo: text('repo', 200),
 		verdict: text('verdict', 50),
+		triage: text('triage', 50),
 		q: text('q') ?? '',
 		sort: sort && SORTS.includes(sort) ? sort : 'updated',
 	};
@@ -87,6 +113,7 @@ export function listQueryParams(query: ListQuery): URLSearchParams {
 	if (query.assignee) params.set('assignee', query.assignee);
 	if (query.repo) params.set('repo', query.repo);
 	if (query.verdict) params.set('verdict', query.verdict);
+	if (query.triage) params.set('triage', query.triage);
 	if (query.q.trim()) params.set('q', query.q.trim());
 	if (query.sort !== 'updated') params.set('sort', query.sort);
 	return params;
@@ -95,7 +122,11 @@ export function listQueryParams(query: ListQuery): URLSearchParams {
 /** Whether any filter narrows the list (status and sort don't count). */
 export function isNarrowed(query: ListQuery): boolean {
 	return Boolean(
-		query.assignee || query.repo || query.verdict || query.q.trim(),
+		query.assignee ||
+			query.repo ||
+			query.verdict ||
+			query.triage ||
+			query.q.trim(),
 	);
 }
 
@@ -147,6 +178,8 @@ export function filterSessions<
 		| 'assignees'
 		| 'repository'
 		| 'verdict'
+		| 'kind'
+		| 'triageStatus'
 		| 'title'
 		| 'subject'
 		| 'createdAt'
@@ -158,6 +191,7 @@ export function filterSessions<
 			matchesAssignee(session, query.assignee, login) &&
 			(!query.repo || session.repository === query.repo) &&
 			(!query.verdict || session.verdict === query.verdict) &&
+			matchesTriage(session, query.triage) &&
 			matchesSearch(session, query.q),
 	);
 	const time = (value: string) => Date.parse(value) || 0;
@@ -167,6 +201,18 @@ export function filterSessions<
 		oldest: (a, b) => time(a.createdAt) - time(b.createdAt),
 	};
 	return matched.sort(by[query.sort]);
+}
+
+/** `none` matches issues without a status; advisories never have one. */
+export function matchesTriage(
+	session: Pick<SessionSummary, 'kind' | 'triageStatus'>,
+	triage: string | null,
+): boolean {
+	if (!triage) return true;
+	if (triage === TRIAGE_NONE) {
+		return session.kind === 'issue' && session.triageStatus === null;
+	}
+	return session.triageStatus === triage;
 }
 
 /** Which sessions a status filter shows. */
@@ -182,13 +228,14 @@ export function matchesStatus(
 export function filterOptions(
 	sessions: readonly Pick<
 		SessionSummary,
-		'assignees' | 'repository' | 'verdict' | 'kind'
+		'assignees' | 'repository' | 'verdict' | 'kind' | 'triageStatus'
 	>[],
 ): {
 	assignees: string[];
 	repositories: string[];
 	verdicts: string[];
 	hasAdvisories: boolean;
+	hasIssues: boolean;
 } {
 	const sorted = (values: Iterable<string>) =>
 		[...new Set(values)].sort((a, b) =>
@@ -201,5 +248,6 @@ export function filterOptions(
 			sessions.some((session) => session.verdict === verdict),
 		),
 		hasAdvisories: sessions.some((session) => session.kind === 'advisory'),
+		hasIssues: sessions.some((session) => session.kind === 'issue'),
 	};
 }

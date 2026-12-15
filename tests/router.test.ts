@@ -255,6 +255,34 @@ describe('webhook dispatch router', () => {
 		});
 	});
 
+	it('refreshes the dash triage status when an issue is labeled or unlabeled', () => {
+		for (const action of ['labeled', 'unlabeled']) {
+			const dispatch = routeDelivery(
+				'issues',
+				{
+					action,
+					installation,
+					repository,
+					issue: { ...issue, labels: [{ name: 'triage: fix pending' }] },
+					label: { name: 'triage: fix pending' },
+				},
+				'delivery-3c',
+			);
+			expect(dispatch).toEqual({
+				kind: 'issue-labels',
+				params: {
+					installationId: installation.id,
+					repositoryId: 456,
+					owner: repository.owner.login,
+					repo: repository.name,
+					defaultBranch: repository.default_branch,
+					issueNumber: 42,
+					labels: ['triage: fix pending'],
+				},
+			});
+		}
+	});
+
 	it('ignores comments on pull requests', () => {
 		const dispatch = routeDelivery(
 			'issue_comment',

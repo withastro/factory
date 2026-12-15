@@ -383,6 +383,31 @@ pre {
 	color: #c52828;
 }
 
+.triage-needs_triage,
+.triage-needs_reproduction,
+.triage-fix_rejected {
+	background: #fff6dc;
+	color: #8a6a00;
+}
+
+.triage-in_progress {
+	background: var(--accent-tint);
+	color: var(--accent);
+}
+
+.triage-fix_pending,
+.triage-fix_verified {
+	background: #e9f7ed;
+	color: #1b7a33;
+}
+
+.triage-unable_to_reproduce,
+.triage-unable_to_fix,
+.triage-failed {
+	background: var(--red-tint);
+	color: #c52828;
+}
+
 .verdict-needs-information {
 	background: #fff6dc;
 	color: #8a6a00;
