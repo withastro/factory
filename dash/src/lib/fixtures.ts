@@ -247,6 +247,7 @@ function sessions(): Map<string, FixtureSession> {
 					'Reflected XSS in @astrojs/cloudflare `/_image` via unvalidated `f=svg` output',
 				status: 'idle',
 				archived: true,
+				verdict: 'duplicate',
 				createdAt: iso(done),
 				updatedAt: iso(done + 9 * 60_000),
 			}),
@@ -403,8 +404,100 @@ function sessions(): Map<string, FixtureSession> {
 			],
 		},
 	];
-	list.push(...issueSessions());
+	list.push(...issueSessions(), ...moreAdvisories());
 	return new Map(list.map((session) => [session.summary.id, session]));
+}
+
+/** Triaged advisories, one per verdict, for the verdict filter. */
+function moreAdvisories(): FixtureSession[] {
+	const advisory = (input: {
+		ghsa: string;
+		title: string;
+		verdict: string;
+		ago: number;
+		archived?: boolean;
+		reply: string;
+	}): FixtureSession => {
+		const at = start - input.ago;
+		const submission = `sub-${input.ghsa}`;
+		return {
+			summary: summary({
+				id: `advisory:348060227:${input.ghsa}`,
+				ghsa: input.ghsa,
+				title: input.title,
+				status: 'idle',
+				archived: input.archived,
+				verdict: input.verdict,
+				createdAt: iso(at),
+				updatedAt: iso(at + 9 * 60_000),
+			}),
+			batches: [
+				{
+					at,
+					chunks: [
+						signal(
+							`evt-${input.ghsa}`,
+							submission,
+							at,
+							{ category: 'security_advisory', ghsaId: input.ghsa },
+							eventPrompt('security_advisory', {
+								repository: 'withastro/astro',
+								action: 'reported',
+								sender: 'reporter',
+								repository_advisory: {
+									ghsa_id: input.ghsa,
+									summary: input.title,
+								},
+							}),
+						),
+					],
+				},
+				...run(
+					`msg-${input.ghsa}`,
+					submission,
+					at + 1_000,
+					30_000,
+					[
+						{
+							tool: 'report_triage',
+							input: { verdict: input.verdict },
+							output: { reported: true },
+							ms: 2_000,
+						},
+						{ say: input.reply },
+					],
+					'completed',
+				),
+			],
+		};
+	};
+	return [
+		advisory({
+			ghsa: 'GHSA-9x58-qj4m-7vcp',
+			title: 'Server island props can be replayed across users',
+			verdict: 'vulnerability',
+			ago: 3 * HOUR,
+			reply:
+				'Confirmed: the encrypted props carry no binding to the request, so a captured island URL replays for any user. Draft and fix brief are in Discord.',
+		}),
+		advisory({
+			ghsa: 'GHSA-98ph-w2c5-4m7x',
+			title: 'Open redirect in i18n fallback routing',
+			verdict: 'needs-information',
+			ago: 7 * HOUR,
+			reply:
+				'Asked the reporter for the exact configuration: the fallback only redirects to configured locales in every setup I tried.',
+		}),
+		advisory({
+			ghsa: 'GHSA-vqwg-62r8-hh4f',
+			title: 'Path traversal via symlinked public directory',
+			verdict: 'not-vulnerability',
+			ago: 30 * HOUR,
+			archived: true,
+			reply:
+				'Not a vulnerability: planting the symlink needs write access to the project, which already allows running code. Closed with an explanation.',
+		}),
+	];
 }
 
 /** GitHub issues, for the Issues and Assigned to me views. */
@@ -430,6 +523,7 @@ function issueSessions(): FixtureSession[] {
 				category: 'issue_opened',
 				kind: 'issue',
 				assignees: input.assignees,
+				verdict: null,
 				lastCategory: 'issue_opened',
 				repository: repo,
 				subject: `issue #${input.number}`,
@@ -528,6 +622,7 @@ function summary(input: {
 	status: SessionSummary['status'];
 	statusDetail?: string;
 	archived?: boolean;
+	verdict?: string;
 	createdAt: string;
 	updatedAt: string;
 }): SessionSummary {
@@ -536,6 +631,7 @@ function summary(input: {
 		category: 'security_advisory',
 		kind: 'advisory',
 		assignees: [],
+		verdict: input.verdict ?? null,
 		lastCategory: 'security_advisory',
 		repository: 'withastro/astro',
 		subject: `advisory ${input.ghsa}`,

@@ -47,6 +47,9 @@ export class SessionIndex extends DurableObject {
 		if (!columns.includes('assignees')) {
 			this.sql.exec('ALTER TABLE sessions ADD COLUMN assignees TEXT');
 		}
+		if (!columns.includes('verdict')) {
+			this.sql.exec('ALTER TABLE sessions ADD COLUMN verdict TEXT');
+		}
 	}
 
 	/** Create the session row, or leave an existing one as it is. */
@@ -134,6 +137,15 @@ export class SessionIndex extends DurableObject {
 		);
 	}
 
+	/** An advisory's latest triage verdict. Doesn't touch the list order. */
+	async setVerdict(id: string, verdict: string): Promise<void> {
+		this.sql.exec(
+			'UPDATE sessions SET verdict = ? WHERE id = ?',
+			verdict.slice(0, 50),
+			id,
+		);
+	}
+
 	async getSession(id: string): Promise<SessionSummary | null> {
 		const rows = this.sql
 			.exec('SELECT * FROM sessions WHERE id = ?', id)
@@ -179,6 +191,7 @@ function toSummary(row: Record<string, SqlStorageValue>): SessionSummary {
 		category: text(row.category),
 		kind: sessionKind(text(row.category)),
 		assignees: parseAssignees(row.assignees),
+		verdict: typeof row.verdict === 'string' ? row.verdict : null,
 		lastCategory: text(row.last_category),
 		repository: text(row.repository),
 		subject: text(row.subject),

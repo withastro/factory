@@ -236,6 +236,158 @@ pre {
 
 /* ---------- Session list ---------- */
 
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 12px 8px 16px;
+	border-bottom: 1px solid var(--border);
+	flex: none;
+}
+
+.toolbar[hidden] {
+	display: none;
+}
+
+.toolbar-toggle {
+	position: relative;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	display: grid;
+	place-items: center;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: var(--radius-6);
+	background: none;
+	color: var(--text-3);
+	cursor: pointer;
+}
+
+.toolbar-toggle:hover {
+	background: var(--bg-hover);
+	color: var(--text);
+}
+
+.toolbar-toggle[aria-expanded="true"] {
+	background: var(--bg);
+	border-color: var(--border);
+	box-shadow: var(--shadow-low);
+	color: var(--text);
+}
+
+.toggle-dot {
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+	box-shadow: 0 0 0 1.5px var(--bg);
+}
+
+.search-box {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex: 1 1 100%;
+	min-width: 0;
+	height: 26px;
+	padding: 0 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-6);
+	background: var(--bg);
+	color: var(--text-4);
+}
+
+.search-box:focus-within {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 2px var(--accent-tint);
+}
+
+.search-box input {
+	flex: 1;
+	min-width: 0;
+	border: 0;
+	outline: 0;
+	background: none;
+	color: var(--text);
+	font: inherit;
+	font-size: 12px;
+}
+
+.search-box input::placeholder {
+	color: var(--text-4);
+}
+
+.chip {
+	height: 26px;
+	max-width: 180px;
+	padding: 0 22px 0 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-6);
+	background: var(--bg)
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4 5 6.5 7.5 4' fill='none' stroke='%236f6e77' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+		no-repeat right 7px center;
+	color: var(--text-3);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 510;
+	text-overflow: ellipsis;
+	cursor: pointer;
+	appearance: none;
+}
+
+.chip:hover {
+	background-color: var(--bg-hover);
+	color: var(--text);
+}
+
+.chip.active {
+	border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+	background-color: var(--accent-tint);
+	color: var(--accent);
+}
+
+.clear {
+	height: 26px;
+	padding: 0 6px;
+	border: 0;
+	background: none;
+	color: var(--text-3);
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.clear:hover {
+	color: var(--text);
+	text-decoration: underline;
+}
+
+.verdict {
+	flex: none;
+	padding: 0 6px;
+	border-radius: 999px;
+	background: var(--bg-muted);
+	color: var(--text-3);
+	font-size: 11px;
+	font-weight: 510;
+	line-height: 17px;
+}
+
+.verdict-vulnerability {
+	background: var(--red-tint);
+	color: #c52828;
+}
+
+.verdict-needs-information {
+	background: #fff6dc;
+	color: #8a6a00;
+}
+
 .filters {
 	display: flex;
 	flex: none;
@@ -350,6 +502,8 @@ pre {
 }
 
 .key {
+	/* Ids like GHSA-9x58: Inter's contextual alternates draw "9x5" as "9×5". */
+	font-feature-settings: "calt" 0;
 	color: var(--text-3);
 	font-size: 12px;
 	white-space: nowrap;
@@ -1062,4 +1216,11 @@ kbd {
 
 .row-assignees .avatar + .avatar {
 	margin-left: -4px;
+}
+
+/* Ids and verdicts keep their size; the repository name gives way. */
+.row-meta > .verdict,
+.row-meta > .key {
+	flex: none;
+	overflow: visible;
 }

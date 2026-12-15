@@ -5,6 +5,7 @@ import Dash from '../../layouts/Dash.astro';
 import { factory } from '../../lib/factory.ts';
 import { decodeParam } from '../../lib/format.ts';
 import { displayName } from '../../lib/identity.ts';
+import { parseListQuery } from '../../lib/list-query.ts';
 import { trimMessages } from '../../lib/timeline.ts';
 import { viewFromParam } from '../../lib/views.ts';
 
@@ -31,6 +32,7 @@ const conversation = detail?.transcript
 			sessions={sessions}
 			selectedId={id}
 			view={view}
+			query={parseListQuery(Astro.url.searchParams)}
 			login={Astro.locals.githubLogin}
 			now={now}
 		/>

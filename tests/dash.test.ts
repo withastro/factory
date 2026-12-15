@@ -22,6 +22,17 @@ import {
 	readCookie,
 } from '../dash/src/lib/identity.ts';
 import {
+	ASSIGNEE_ME,
+	ASSIGNEE_NONE,
+	DEFAULT_QUERY,
+	filterOptions,
+	filterSessions,
+	isNarrowed,
+	type ListQuery,
+	listQueryParams,
+	parseListQuery,
+} from '../dash/src/lib/list-query.ts';
+import {
 	parseInline,
 	parseMarkdown,
 	safeHref,
@@ -44,7 +55,10 @@ import type {
 	SessionDetail,
 	SessionSummary,
 } from '../src/agent/dash-contracts.ts';
-import { sessionKind } from '../src/agent/dash-contracts.ts';
+import {
+	lastReportedVerdict,
+	sessionKind,
+} from '../src/agent/dash-contracts.ts';
 
 const now = Date.parse('2026-12-14T12:00:00Z');
 
@@ -53,6 +67,7 @@ const session: SessionSummary = {
 	category: 'security_advisory',
 	kind: 'advisory',
 	assignees: [],
+	verdict: null,
 	lastCategory: 'security_advisory',
 	repository: 'withastro/astro',
 	subject: 'advisory GHSA-ff38-p3qj-4pmf',
@@ -613,5 +628,139 @@ describe('session kinds', () => {
 		expect(sessionKind('issue')).toBe('issue');
 		expect(sessionKind('issue_comment')).toBe('issue');
 		expect(sessionKind('dash_message')).toBe('other');
+	});
+});
+
+describe('list filters', () => {
+	const row = (overrides: Partial<SessionSummary>): SessionSummary => ({
+		...session,
+		...overrides,
+	});
+	const sessions = [
+		row({
+			id: 'a',
+			kind: 'issue',
+			subject: 'issue #19081',
+			title: 'Glob loader ignores new files',
+			assignees: ['MatthewP'],
+			createdAt: '2026-12-10T00:00:00Z',
+			updatedAt: '2026-12-14T10:00:00Z',
+		}),
+		row({
+			id: 'b',
+			kind: 'issue',
+			subject: 'issue #2841',
+			title: 'Sidebar badge variant ignored',
+			repository: 'withastro/starlight',
+			assignees: ['HiDeoo'],
+			createdAt: '2026-12-12T00:00:00Z',
+			updatedAt: '2026-12-13T10:00:00Z',
+		}),
+		row({
+			id: 'c',
+			subject: 'advisory GHSA-9x58-qj4m-7vcp',
+			title: 'Server island props replay',
+			verdict: 'vulnerability',
+			createdAt: '2026-12-11T00:00:00Z',
+			updatedAt: '2026-12-14T11:00:00Z',
+		}),
+	];
+	const ids = (query: Partial<ListQuery>, login: string | null = 'matthewp') =>
+		filterSessions(sessions, { ...DEFAULT_QUERY, ...query }, login).map(
+			(entry) => entry.id,
+		);
+
+	it('reads the filters from the URL and writes back only non-defaults', () => {
+		const query = parseListQuery(
+			new URLSearchParams(
+				'assignee=@me&repo=withastro/astro&q=glob&sort=oldest&status=bogus',
+			),
+		);
+		expect(query).toEqual({
+			...DEFAULT_QUERY,
+			assignee: '@me',
+			repo: 'withastro/astro',
+			q: 'glob',
+			sort: 'oldest',
+		});
+		expect(listQueryParams(query).toString()).toBe(
+			'assignee=%40me&repo=withastro%2Fastro&q=glob&sort=oldest',
+		);
+		expect(listQueryParams(DEFAULT_QUERY).toString()).toBe('');
+		expect(isNarrowed(DEFAULT_QUERY)).toBe(false);
+		expect(isNarrowed({ ...DEFAULT_QUERY, sort: 'oldest' })).toBe(false);
+	});
+
+	it('filters by assignee: a login, me, or nobody', () => {
+		expect(ids({ assignee: 'hideoo' })).toEqual(['b']);
+		expect(ids({ assignee: ASSIGNEE_ME })).toEqual(['a']);
+		expect(ids({ assignee: ASSIGNEE_ME }, null)).toEqual([]);
+		expect(ids({ assignee: ASSIGNEE_NONE })).toEqual(['c']);
+	});
+
+	it('filters by repository and verdict', () => {
+		expect(ids({ repo: 'withastro/starlight' })).toEqual(['b']);
+		expect(ids({ verdict: 'vulnerability' })).toEqual(['c']);
+	});
+
+	it('searches titles, numbers, GHSA ids, and repositories', () => {
+		expect(ids({ q: 'badge' })).toEqual(['b']);
+		expect(ids({ q: '19081' })).toEqual(['a']);
+		expect(ids({ q: '#2841' })).toEqual(['b']);
+		expect(ids({ q: 'ghsa-9x58' })).toEqual(['c']);
+		expect(ids({ q: 'starlight sidebar' })).toEqual(['b']);
+		expect(ids({ q: 'starlight glob' })).toEqual([]);
+	});
+
+	it('sorts by update or creation time', () => {
+		expect(ids({})).toEqual(['c', 'a', 'b']);
+		expect(ids({ sort: 'newest' })).toEqual(['b', 'c', 'a']);
+		expect(ids({ sort: 'oldest' })).toEqual(['a', 'c', 'b']);
+	});
+
+	it('offers the values in the view', () => {
+		expect(filterOptions(sessions)).toEqual({
+			assignees: ['HiDeoo', 'MatthewP'],
+			repositories: ['withastro/astro', 'withastro/starlight'],
+			verdicts: ['vulnerability'],
+			hasAdvisories: true,
+		});
+	});
+
+	it('carries the filters into session links', () => {
+		const filters = listQueryParams({ ...DEFAULT_QUERY, assignee: 'HiDeoo' });
+		expect(sessionHref('issue:1:2', 'issues', filters)).toBe(
+			'/dash/s/issue%3A1%3A2?assignee=HiDeoo&view=issues',
+		);
+		expect(sessionHref('a', 'all', filters)).toBe('/dash/s/a?assignee=HiDeoo');
+	});
+});
+
+describe('advisory verdicts', () => {
+	it('takes the last successful report_triage verdict from a transcript', () => {
+		const tool = (verdict: string, state = 'output-available') => ({
+			type: 'dynamic-tool',
+			toolName: 'report_triage',
+			toolCallId: verdict,
+			state,
+			input: { verdict },
+		});
+		expect(
+			lastReportedVerdict({
+				messages: [
+					{ id: '1', role: 'assistant', parts: [tool('needs-information')] },
+					{
+						id: '2',
+						role: 'assistant',
+						parts: [
+							{ type: 'text', text: 'Updated' },
+							tool('not-vulnerability'),
+							tool('vulnerability', 'output-error'),
+						],
+					},
+				],
+			}),
+		).toBe('not-vulnerability');
+		expect(lastReportedVerdict({ messages: [] })).toBeNull();
 	});
 });

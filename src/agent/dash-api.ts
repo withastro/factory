@@ -8,6 +8,7 @@ import { renderEventPrompt } from './categories.ts';
 import { conversationRead } from './conversation-proxy.ts';
 import {
 	type DashApiRpc,
+	lastReportedVerdict,
 	MAX_DASH_MESSAGE_LENGTH,
 	type SendMessageResult,
 	type SessionDetail,
@@ -24,6 +25,9 @@ const GITHUB_ORG = 'withastro';
 /** GitHub user ID -> login, per isolate. Logins rarely change. */
 const loginCache = new Map<number, { login: string; expires: number }>();
 const LOGIN_TTL_MS = 6 * 60 * 60 * 1000;
+
+/** Advisory verdicts from before they were indexed are filled in once per isolate. */
+let verdictsBackfilled = false;
 
 /**
  * The dash's view into agent sessions, exposed only as an entrypoint on a
@@ -69,7 +73,41 @@ export class DashApi extends WorkerEntrypoint<WorkerEnv> implements DashApiRpc {
 	}
 
 	async listSessions(): Promise<SessionSummary[]> {
-		return this.index().listSessions();
+		const sessions = await this.index().listSessions();
+		if (!verdictsBackfilled) {
+			verdictsBackfilled = true;
+			await this.backfillVerdicts(sessions);
+		}
+		return sessions;
+	}
+
+	/**
+	 * Advisories that reported before verdicts were indexed: read the verdict
+	 * from their transcripts once per isolate. Fills in the returned list too.
+	 */
+	private async backfillVerdicts(sessions: SessionSummary[]): Promise<void> {
+		const missing = sessions.filter(
+			(session) => session.kind === 'advisory' && session.verdict === null,
+		);
+		await Promise.all(
+			missing.map(async (session) => {
+				try {
+					const transcript = await this.readTranscript(session.id);
+					const verdict = transcript ? lastReportedVerdict(transcript) : null;
+					if (!verdict) return;
+					await this.index().setVerdict(session.id, verdict);
+					session.verdict = verdict;
+				} catch (error) {
+					console.warn(
+						JSON.stringify({
+							message: 'Could not backfill the advisory verdict',
+							sessionId: session.id,
+							error: error instanceof Error ? error.message : String(error),
+						}),
+					);
+				}
+			}),
+		);
 	}
 
 	async getSession(id: string): Promise<SessionDetail | null> {

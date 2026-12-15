@@ -1,6 +1,7 @@
 ---
 import type { SessionSummary } from '../../../src/agent/dash-contracts.ts';
 import Dash from '../layouts/Dash.astro';
+import { parseListQuery } from '../lib/list-query.ts';
 import { VIEWS, type ViewId } from '../lib/views.ts';
 import { SessionList as SessionListIsland } from './SessionList.tsx';
 
@@ -20,6 +21,7 @@ const now = Date.now();
 			sessions={sessions}
 			selectedId={null}
 			view={view}
+			query={parseListQuery(Astro.url.searchParams)}
 			login={Astro.locals.githubLogin}
 			now={now}
 		/>

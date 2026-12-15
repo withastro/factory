@@ -21,6 +21,7 @@ import {
 	statusLabel,
 	subjectKey,
 } from '../lib/format.ts';
+import { verdictLabel } from '../lib/list-query.ts';
 import { buildTimeline } from '../lib/timeline.ts';
 import { Composer } from './Composer.tsx';
 import {
@@ -247,6 +248,16 @@ export function SessionView(props: SessionViewProps) {
 							)}
 							{categoryLabel(summary().category)}
 						</span>
+						<Show when={summary().verdict}>
+							{(verdict) => (
+								<span class="property">
+									<span class="muted">Verdict</span>
+									<span class={`verdict verdict-${verdict()}`}>
+										{verdictLabel(verdict())}
+									</span>
+								</span>
+							)}
+						</Show>
 						<Show when={summary().assignees.length > 0}>
 							<span class="property">
 								<span class="muted">Assignees</span>
