@@ -232,6 +232,63 @@ export async function runCheckoutCommands(
 	}
 }
 
+/**
+ * Like {@link runCheckoutCommands}, but a failing command is reported, not
+ * thrown: for callers that can carry on, such as the code author, whose job
+ * includes fixing a branch that doesn't build. Sandbox errors still throw.
+ */
+export async function tryCheckoutCommands(
+	sandbox: TriageSandbox,
+	stage: string,
+	commands: readonly string[],
+	timeoutSeconds: number,
+): Promise<
+	| { ok: true }
+	| {
+			ok: false;
+			label: string;
+			command: string;
+			exitCode: number;
+			output: string;
+	  }
+> {
+	for (const [index, command] of commands.entries()) {
+		const label = commandStageLabel(stage, index, commands.length);
+		const result = await exec(
+			sandbox,
+			label,
+			checkoutCommandScript(command),
+			timeoutSeconds,
+		);
+		if (!result.success) {
+			return {
+				ok: false,
+				label,
+				command,
+				exitCode: result.exitCode,
+				output: redactToken(
+					tail(combinedOutput(result), FAILED_COMMAND_OUTPUT_LIMIT),
+				),
+			};
+		}
+	}
+	return { ok: true };
+}
+
+/** How much of a failed command's output is kept for the agent. */
+const FAILED_COMMAND_OUTPUT_LIMIT = 30_000;
+
+/**
+ * stdout and stderr together. Tools like turbo print the actual error (a
+ * compiler message) on stdout and only their own summary on stderr, so
+ * stderr alone hides the cause.
+ */
+function combinedOutput(result: Pick<ExecResult, 'stdout' | 'stderr'>): string {
+	return [result.stdout.trimEnd(), result.stderr.trimEnd()]
+		.filter(Boolean)
+		.join('\n');
+}
+
 /** True when the working tree differs from the default branch or is dirty. */
 export async function workspaceHasChanges(
 	sandbox: TriageSandbox,
@@ -462,7 +519,7 @@ async function execOrThrow(
 	const result = await exec(sandbox, stage, command, timeoutSeconds);
 	if (!result.success) {
 		throw new Error(
-			`Sandbox ${stage} failed (exit ${result.exitCode}): ${redactToken(tail(result.stderr || result.stdout))}`,
+			`Sandbox ${stage} failed (exit ${result.exitCode}): ${redactToken(tail(combinedOutput(result)))}`,
 		);
 	}
 	return result;
