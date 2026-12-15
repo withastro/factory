@@ -308,6 +308,54 @@ export function useIssueTools(
 	});
 
 	useTool({
+		name: 'close_issue',
+		description: `Close #${issueNumber}, after commenting why. \`completed\` when it's resolved (already fixed in a release, or answered); \`not_planned\` when it won't be acted on (not a bug, intended behavior, out of scope, a duplicate). Never while a fix is pending or its pull request is open: merging the pull request closes it.`,
+		input: v.object({
+			reason: v.picklist(['completed', 'not_planned']),
+		}),
+		async run({ data }) {
+			const client = await github();
+			const { data: current } = await client.rest.issues.get({
+				owner,
+				repo,
+				issue_number: issueNumber,
+			});
+			if (normalizeIssueState(current.state) === 'closed') {
+				return { output: { state: 'closed', changed: false } };
+			}
+			const open = await findOpenPullRequest(
+				client,
+				owner,
+				repo,
+				fixBranchName(issueNumber),
+			);
+			if (open) {
+				throw new Error(
+					`#${issueNumber} has an open fix pull request (${open.url}); merging it closes the issue. Leave it open.`,
+				);
+			}
+			await client.rest.issues.update({
+				owner,
+				repo,
+				issue_number: issueNumber,
+				state: 'closed',
+				state_reason: data.reason,
+			});
+			try {
+				await workerEnv.SESSION_INDEX.getByName(SESSION_INDEX_NAME).setArchived(
+					input.sessionId,
+					true,
+				);
+			} catch {
+				// Display only; the event's finish step settles it anyway.
+			}
+			return {
+				output: { state: 'closed', reason: data.reason, changed: true },
+			};
+		},
+	});
+
+	useTool({
 		name: 'reopen_issue',
 		description: `Reopen #${issueNumber} after it was closed. Only when someone brings something that shows the issue isn't resolved (a reproduction on the latest version, say), and at most once per session. Comment to explain why.`,
 		input: v.object({

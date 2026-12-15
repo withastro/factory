@@ -301,6 +301,7 @@ describe('bundled issue skill', () => {
 			'publish_preview_release',
 			'get_pr_writing_guide',
 			'open_pull_request',
+			'close_issue',
 			'reopen_issue',
 			PREVIEW_PLACEHOLDER,
 			...Object.keys(ISSUE_STATUSES),
