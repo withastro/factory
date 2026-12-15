@@ -6,6 +6,9 @@
  * Pure and deterministic, like the rest of the router. Only the categories
  * the agent path handles are recognized here; everything else keeps going to
  * the existing capabilities.
+ *
+ * Categorizing is not deciding: nothing here looks at an issue's labels or
+ * state to choose what happens. The agent sees them in the event and decides.
  */
 
 import { GHSA_ID_PATTERN } from '../advisory/contracts.ts';
@@ -13,6 +16,8 @@ import {
 	type AgentEvent,
 	type AgentEventCategory,
 	advisorySessionId,
+	type IssueEventCategory,
+	issueSessionId,
 } from './contracts.ts';
 
 /** The repository context the router has already extracted. */
@@ -35,6 +40,41 @@ interface AdvisoryPayload {
 		html_url?: string;
 	};
 }
+
+interface IssueUser {
+	login?: string;
+	type?: string;
+}
+
+/** The parts of a webhook issue the categorizer reads. */
+export interface WebhookIssue {
+	number: number;
+	title?: string;
+	html_url?: string;
+	state?: string;
+	body?: string | null;
+	user?: IssueUser | null;
+	author_association?: string;
+	labels?: ReadonlyArray<{ name?: string } | string>;
+	assignees?: ReadonlyArray<IssueUser | null> | null;
+	pull_request?: unknown;
+}
+
+interface IssuePayload {
+	action?: string;
+	sender?: IssueUser | null;
+	issue?: WebhookIssue;
+	comment?: {
+		id?: number;
+		html_url?: string;
+		body?: string | null;
+		user?: IssueUser | null;
+		author_association?: string;
+	};
+}
+
+/** Issue text carried in an event; the agent reads the rest with `get_issue`. */
+const MAX_EVENT_BODY = 20_000;
 
 export type Categorization =
 	| { kind: 'agent'; event: AgentEvent }
@@ -87,6 +127,149 @@ export function categorizeRepositoryAdvisory(
 			attributes: { category, deliveryId, ghsaId },
 		},
 	};
+}
+
+/**
+ * Activity on an issue: opened, reopened, closed, or a comment from someone
+ * other than a bot (the router drops bot comments, which is what keeps
+ * Factory from answering itself). Comments on pull requests aren't issue
+ * events.
+ */
+export function categorizeIssueEvent(
+	eventName: 'issues' | 'issue_comment',
+	payload: IssuePayload,
+	context: DeliveryRepository,
+): Categorization {
+	const issue = payload.issue;
+	if (!issue) {
+		return { kind: 'none', reason: `The ${eventName} delivery has no issue.` };
+	}
+	if (issue.pull_request) {
+		return { kind: 'none', reason: 'The delivery is for a pull request.' };
+	}
+	let category: IssueEventCategory;
+	if (eventName === 'issue_comment') {
+		if (payload.action !== 'created') {
+			return {
+				kind: 'none',
+				reason: `Unhandled issue_comment action: ${payload.action}.`,
+			};
+		}
+		category = 'issue_comment';
+	} else if (payload.action === 'opened') {
+		category = 'issue_opened';
+	} else if (payload.action === 'reopened') {
+		category = 'issue_reopened';
+	} else if (payload.action === 'closed') {
+		category = 'issue_closed';
+	} else {
+		return {
+			kind: 'none',
+			reason: `Unhandled issues action: ${payload.action}.`,
+		};
+	}
+	return {
+		kind: 'agent',
+		event: issueEvent(category, context, {
+			issue,
+			action: payload.action ?? null,
+			sender: payload.sender?.login ?? null,
+			comment:
+				category === 'issue_comment' && payload.comment
+					? {
+							author: payload.comment.user?.login ?? null,
+							author_association: payload.comment.author_association ?? null,
+							url: payload.comment.html_url ?? null,
+							body: truncate(payload.comment.body ?? '', MAX_EVENT_BODY),
+						}
+					: undefined,
+		}),
+	};
+}
+
+/**
+ * A maintainer assigned the triage persona to an issue: an explicit request
+ * to triage it again, whatever state it's in.
+ */
+export function issueTriageRequestedEvent(
+	context: DeliveryRepository,
+	input: { issue: WebhookIssue; sender: string | null; persona: string },
+): AgentEvent {
+	return issueEvent('issue_triage_requested', context, {
+		issue: input.issue,
+		action: 'assigned',
+		sender: input.sender,
+		assignee: input.persona,
+	});
+}
+
+function issueEvent(
+	category: IssueEventCategory,
+	context: DeliveryRepository,
+	input: {
+		issue: WebhookIssue;
+		action: string | null;
+		sender: string | null;
+		comment?: Record<string, unknown>;
+		assignee?: string;
+	},
+): AgentEvent {
+	const { deliveryId, ...repository } = context;
+	const { issue } = input;
+	const withBody =
+		category === 'issue_opened' ||
+		category === 'issue_reopened' ||
+		category === 'issue_triage_requested';
+	return {
+		eventId: deliveryId,
+		category,
+		sessionId: issueSessionId(context.repositoryId, issue.number),
+		...repository,
+		subject: { type: 'issue', number: issue.number },
+		title: truncate(issue.title || `Issue #${issue.number}`, 300),
+		url: issue.html_url,
+		body: renderEventPrompt(category, {
+			repository: `${context.owner}/${context.repo}`,
+			action: input.action,
+			sender: input.sender,
+			...(input.assignee ? { assignee: input.assignee } : {}),
+			issue: {
+				number: issue.number,
+				title: issue.title ?? null,
+				url: issue.html_url ?? null,
+				state: issue.state ?? null,
+				author: issue.user?.login ?? null,
+				author_association: issue.author_association ?? null,
+				labels: labelNames(issue.labels),
+				assignees: assigneeLogins(issue.assignees),
+				...(withBody
+					? { body: truncate(issue.body ?? '', MAX_EVENT_BODY) }
+					: {}),
+			},
+			...(input.comment ? { comment: input.comment } : {}),
+		}),
+		attributes: {
+			category,
+			deliveryId,
+			issue: String(issue.number),
+			...(input.sender ? { sender: input.sender } : {}),
+			...(input.assignee ? { assignee: input.assignee } : {}),
+		},
+	};
+}
+
+export function labelNames(
+	labels: WebhookIssue['labels'] | undefined,
+): string[] {
+	return (labels ?? [])
+		.map((label) => (typeof label === 'string' ? label : (label.name ?? '')))
+		.filter(Boolean);
+}
+
+export function assigneeLogins(
+	assignees: WebhookIssue['assignees'] | undefined,
+): string[] {
+	return (assignees ?? []).map((user) => user?.login ?? '').filter(Boolean);
 }
 
 /**

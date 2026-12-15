@@ -18,18 +18,46 @@ import type { WorkerEnv } from '../env.ts';
 import {
 	createInstallationClient,
 	credentialsFromWorkerEnv,
+	type InstallationClient,
 } from '../github/client.ts';
+import {
+	deleteBranchIfPresent,
+	ensureLabelExists,
+	fetchIssueDetails,
+	normalizeIssueState,
+	postIssueComment,
+	removeIssueAssignees,
+	replaceIssueLabels,
+} from '../github/issues.ts';
 import { readSkillSnapshot } from '../github/skill.ts';
-import { formatErrorWithCauses } from '../triage/failure.ts';
+import { checkPersonaAssignment } from '../personas/personas.ts';
+import { fixBranchName, legacyFixBranchNames } from '../triage/contracts.ts';
+import {
+	countTriageFailures,
+	formatErrorWithCauses,
+	formatFailureComment,
+	MAX_TRIAGE_FAILURES,
+} from '../triage/failure.ts';
+import {
+	allTriageLabels,
+	currentTriageLabel,
+	labelAppearance,
+} from '../triage/labels.ts';
 import { FactoryAgent } from './agents/factory-agent.ts';
 import {
+	type AdvisorySubject,
 	type AgentEvent,
 	type AgentEventOutcome,
 	agentEventSchema,
 	type DiscordThread,
 	type FactoryAgentInput,
+	type IssueSubject,
+	isIssueCategory,
 	SESSION_STARTING_CATEGORIES,
+	type SessionTarget,
+	subjectLabel,
 } from './contracts.ts';
+import { decideIssueEvent } from './issue-events.ts';
 import { SESSION_INDEX_NAME } from './session-index.ts';
 
 const API_STEP = {
@@ -40,12 +68,25 @@ const API_STEP = {
 /** Advisory states a human has already decided; a new session would be noise. */
 const DECIDED_STATES = new Set(['closed', 'published', 'withdrawn']);
 
+type Preparation =
+	| { skip: string }
+	| {
+			/** Present when the event starts the session. */
+			start?: {
+				input: Omit<FactoryAgentInput, 'discord'>;
+				title: string;
+				url: string;
+			};
+			assignees?: string[];
+	  };
+
 /**
  * Hands one categorized event to the Factory agent and sees it through.
  *
  * The agent does the work and takes the actions; this workflow only does
- * what has to happen whether or not the agent succeeds: deciding whether a
- * new session should start at all (repository config, advisory state),
+ * what has to happen whether or not the agent succeeds: deciding whether
+ * the event should reach the agent at all (repository config, an advisory
+ * a maintainer already decided, an issue Factory never worked on),
  * announcing a new advisory in Discord, keeping the dash's session list up
  * to date, and reporting a failed run where maintainers will see it.
  */
@@ -76,41 +117,50 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 		const exists = await step.do('check session', API_STEP, async () =>
 			Boolean(await getAgentInstance(FactoryAgent, event.sessionId)),
 		);
+		if (!exists && !SESSION_STARTING_CATEGORIES.has(event.category)) {
+			return skip(`No session ${event.sessionId} to continue.`);
+		}
+
+		const issueEvent = isIssueCategory(event.category);
+		const prepared: Preparation = issueEvent
+			? await step.do('prepare issue event', API_STEP, async () =>
+					this.prepareIssueEvent(event, exists),
+				)
+			: exists
+				? {}
+				: await step.do('prepare session', API_STEP, async () =>
+						this.prepareAdvisorySession(event),
+					);
+		if ('skip' in prepared) return skip(prepared.skip);
 
 		let initialData: FactoryAgentInput | undefined;
-		let startsSession = false;
-		if (!exists) {
-			if (!SESSION_STARTING_CATEGORIES.has(event.category)) {
-				return skip(`No session ${event.sessionId} to continue.`);
-			}
-			const prepared = await step.do('prepare session', API_STEP, async () =>
-				this.prepareSession(event),
-			);
-			if ('skip' in prepared) return skip(prepared.skip);
-			const discord = await step.do('announce in Discord', API_STEP, async () =>
-				this.announce(event),
-			);
-			initialData = { ...prepared.input, discord };
-			startsSession = true;
+		const startsSession = Boolean(prepared.start);
+		if (prepared.start) {
+			const start = prepared.start;
+			const discord =
+				event.subject.type === 'advisory'
+					? await step.do('announce in Discord', API_STEP, async () =>
+							this.announce(event),
+						)
+					: null;
+			initialData = { ...start.input, discord };
 			await step.do('index session', API_STEP, async () => {
 				await index().createSession({
 					id: event.sessionId,
 					category: event.category,
 					repository: `${event.owner}/${event.repo}`,
-					subject: `${event.subject.type} ${event.subject.ghsaId}`,
-					title: event.title ?? event.subject.ghsaId,
-					url: event.url ?? prepared.advisoryUrl,
+					subject: subjectLabel(event.subject),
+					title: start.title,
+					url: start.url,
 					discord,
-					target: {
-						installationId: event.installationId,
-						repositoryId: event.repositoryId,
-						owner: event.owner,
-						repo: event.repo,
-						defaultBranch: event.defaultBranch,
-						repoIsPrivate: event.repoIsPrivate,
-						subject: event.subject,
-					},
+					target: sessionTarget(event),
 				});
+			});
+		}
+		if (prepared.assignees) {
+			const assignees = prepared.assignees;
+			await step.do('update assignees', API_STEP, async () => {
+				await index().setAssignees(event.sessionId, assignees);
 			});
 		}
 
@@ -131,6 +181,7 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 			}),
 		);
 
+		let failure: string | null = null;
 		try {
 			await step.do(
 				'wait for agent',
@@ -144,37 +195,59 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 				},
 			);
 		} catch (error) {
-			const reason = `Agent run failed (submission ${receipt.submissionId}).\n${formatErrorWithCauses(error)}`;
+			failure = `Agent run failed (submission ${receipt.submissionId}).\n${formatErrorWithCauses(error)}`;
+		}
+
+		if (failure !== null) {
+			const reason = failure;
 			await step.do('mark session failed', API_STEP, async () => {
 				await index().setStatus(event.sessionId, 'failed', reason);
 			});
-			await step.do('report failure in Discord', API_STEP, async () => {
-				await this.reportFailure(event, reason, startsSession);
+			if (event.subject.type === 'advisory') {
+				await step.do('report failure in Discord', API_STEP, async () => {
+					await this.reportFailure(event, reason, startsSession);
+				});
+			} else if (issueEvent) {
+				await step.do('report failure on the issue', API_STEP, async () => {
+					await this.reportIssueFailure(event, reason);
+				});
+			}
+		} else {
+			await step.do('mark session idle', API_STEP, async () => {
+				await index().setStatus(event.sessionId, 'idle');
 			});
-			return { outcome: 'failed', reason };
 		}
 
-		await step.do('mark session idle', API_STEP, async () => {
-			await index().setStatus(event.sessionId, 'idle');
-		});
-		return { outcome: 'completed', submissionId: receipt.submissionId };
+		if (event.subject.type === 'issue') {
+			await step.do('finish issue event', API_STEP, async () => {
+				await this.finishIssueEvent(event);
+			});
+		}
+
+		return failure !== null
+			? { outcome: 'failed', reason: failure }
+			: { outcome: 'completed', submissionId: receipt.submissionId };
 	}
+
+	private github(event: AgentEvent): Promise<InstallationClient> {
+		return createInstallationClient(
+			credentialsFromWorkerEnv(this.env),
+			event.installationId,
+		);
+	}
+
+	// ---------- Advisories ----------
 
 	/**
 	 * Whether a new advisory session should start, and with what. Reads the
 	 * repository's configuration and the advisory's current state, so a
 	 * report a maintainer already handled isn't picked up.
 	 */
-	private async prepareSession(
+	private async prepareAdvisorySession(
 		event: AgentEvent,
-	): Promise<
-		| { skip: string }
-		| { input: Omit<FactoryAgentInput, 'discord'>; advisoryUrl: string }
-	> {
-		const client = await createInstallationClient(
-			credentialsFromWorkerEnv(this.env),
-			event.installationId,
-		);
+	): Promise<Preparation> {
+		const subject = event.subject as AdvisorySubject;
+		const client = await this.github(event);
 		const { config } = await loadFactoryConfig(
 			client,
 			event.owner,
@@ -189,7 +262,7 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 			client,
 			event.owner,
 			event.repo,
-			event.subject.ghsaId,
+			subject.ghsaId,
 		);
 		if (DECIDED_STATES.has(advisory.state) || advisory.withdrawnAt) {
 			return {
@@ -206,27 +279,24 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 				)
 			: null;
 		return {
-			advisoryUrl: advisory.url,
-			input: {
-				sessionId: event.sessionId,
-				installationId: event.installationId,
-				repositoryId: event.repositoryId,
-				owner: event.owner,
-				repo: event.repo,
-				defaultBranch: event.defaultBranch,
-				repoIsPrivate: event.repoIsPrivate,
-				subject: event.subject,
-				model: advisories.model,
-				thinkingLevel: advisories.thinkingLevel,
-				installCommand: config.triage.installCommand,
-				buildCommand: config.triage.buildCommand,
-				skill,
+			start: {
+				title: event.title ?? subject.ghsaId,
+				url: event.url ?? advisory.url,
+				input: {
+					...agentRepository(event),
+					model: advisories.model,
+					thinkingLevel: advisories.thinkingLevel,
+					installCommand: config.triage.installCommand,
+					buildCommand: config.triage.buildCommand,
+					skill,
+				},
 			},
 		};
 	}
 
 	/** The same announcement and thread the advisory pipeline always posted. */
 	private async announce(event: AgentEvent): Promise<DiscordThread | null> {
+		const subject = event.subject as AdvisorySubject;
 		const destination = discordDestinationFromEnv(this.env);
 		if (!destination) {
 			console.warn(
@@ -237,15 +307,11 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 			);
 			return null;
 		}
-		const client = await createInstallationClient(
-			credentialsFromWorkerEnv(this.env),
-			event.installationId,
-		);
 		const advisory = await loadAdvisory(
-			client,
+			await this.github(event),
 			event.owner,
 			event.repo,
-			event.subject.ghsaId,
+			subject.ghsaId,
 		);
 		const discord = createDiscordClient({ botToken: destination.botToken });
 		const message = await discord.postMessage(destination.channelId, {
@@ -271,6 +337,7 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 		reason: string,
 		startsSession: boolean,
 	): Promise<void> {
+		const subject = event.subject as AdvisorySubject;
 		const destination = discordDestinationFromEnv(this.env);
 		const thread = await this.env.SESSION_INDEX.getByName(
 			SESSION_INDEX_NAME,
@@ -282,15 +349,11 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 			nonce: await discordNonce(`${event.eventId}:failure`),
 		});
 		if (!startsSession) return;
-		const client = await createInstallationClient(
-			credentialsFromWorkerEnv(this.env),
-			event.installationId,
-		);
 		const advisory = await loadAdvisory(
-			client,
+			await this.github(event),
 			event.owner,
 			event.repo,
-			event.subject.ghsaId,
+			subject.ghsaId,
 		);
 		await discord.editMessage(
 			thread.channelId,
@@ -300,4 +363,199 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 			}),
 		);
 	}
+
+	// ---------- Issues ----------
+
+	/**
+	 * Whether an issue event reaches the agent (see `decideIssueEvent`), and
+	 * the session's starting data when it starts one. Also deletes the fix
+	 * branch when the issue was closed, as triage always has: that's
+	 * housekeeping, not a decision for the agent.
+	 */
+	private async prepareIssueEvent(
+		event: AgentEvent,
+		exists: boolean,
+	): Promise<Preparation> {
+		const subject = event.subject as IssueSubject;
+		const client = await this.github(event);
+		const { config } = await loadFactoryConfig(
+			client,
+			event.owner,
+			event.repo,
+			event.defaultBranch,
+		);
+		const { triage } = config;
+		const issue = await fetchIssueDetails(
+			client,
+			event.owner,
+			event.repo,
+			subject.number,
+		);
+
+		if (
+			event.category === 'issue_closed' &&
+			normalizeIssueState(issue.state) === 'closed'
+		) {
+			for (const branch of [
+				fixBranchName(subject.number),
+				...legacyFixBranchNames(subject.number),
+			]) {
+				await deleteBranchIfPresent(client, event.owner, event.repo, branch);
+			}
+		}
+
+		if (event.category === 'issue_triage_requested') {
+			// Unassigning the persona before the run starts cancels the request.
+			const reason = checkPersonaAssignment(
+				config.personas,
+				'triage',
+				event.attributes.assignee,
+				issue.assignees,
+			);
+			if (reason) return { skip: reason };
+		}
+
+		const decision = decideIssueEvent({
+			category: event.category as Parameters<
+				typeof decideIssueEvent
+			>[0]['category'],
+			sessionExists: exists,
+			triageEnabled: triage.enabled,
+			triageLabel: currentTriageLabel(issue.labels, triage.labels),
+			failedLabel: triage.labels.failed,
+			failureCount: countTriageFailures(issue),
+		});
+		if (!decision.deliver) return { skip: decision.reason };
+
+		return {
+			assignees: issue.assignees,
+			...(decision.startsSession
+				? {
+						start: {
+							title: issue.title || `Issue #${issue.number}`,
+							url: issue.url,
+							input: {
+								...agentRepository(event),
+								model: triage.model,
+								thinkingLevel: triage.thinkingLevel,
+								installCommand: triage.installCommand,
+								buildCommand: triage.buildCommand,
+								skill: null,
+							},
+						},
+					}
+				: {}),
+		};
+	}
+
+	/**
+	 * A crashed run is reported on the issue the way triage always did: the
+	 * `failed` label and a marked comment, which also count toward the
+	 * retry cap.
+	 */
+	private async reportIssueFailure(
+		event: AgentEvent,
+		reason: string,
+	): Promise<void> {
+		const subject = event.subject as IssueSubject;
+		const client = await this.github(event);
+		const { config } = await loadFactoryConfig(
+			client,
+			event.owner,
+			event.repo,
+			event.defaultBranch,
+		);
+		const labels = config.triage.labels;
+		const issue = await fetchIssueDetails(
+			client,
+			event.owner,
+			event.repo,
+			subject.number,
+		);
+		await ensureLabelExists(
+			client,
+			event.owner,
+			event.repo,
+			labels.failed,
+			labelAppearance(labels.failed, labels),
+		);
+		await replaceIssueLabels(
+			client,
+			event.owner,
+			event.repo,
+			subject.number,
+			allTriageLabels(labels),
+			labels.failed,
+		);
+		const attempt = Math.min(
+			countTriageFailures(issue) + 1,
+			MAX_TRIAGE_FAILURES,
+		);
+		await postIssueComment(
+			client,
+			event.owner,
+			event.repo,
+			subject.number,
+			formatFailureComment(reason, attempt),
+		);
+	}
+
+	/**
+	 * After every event on an issue session (dash messages too): hand a
+	 * triage request back by unassigning the persona (reassigning it asks
+	 * again), refresh the assignees, and archive the session in the dash
+	 * while the issue is closed.
+	 */
+	private async finishIssueEvent(event: AgentEvent): Promise<void> {
+		const subject = event.subject as IssueSubject;
+		const client = await this.github(event);
+		const persona = event.attributes.assignee;
+		if (event.category === 'issue_triage_requested' && persona) {
+			await removeIssueAssignees(
+				client,
+				event.owner,
+				event.repo,
+				subject.number,
+				[persona],
+			);
+		}
+		const { data: issue } = await client.rest.issues.get({
+			owner: event.owner,
+			repo: event.repo,
+			issue_number: subject.number,
+		});
+		const index = this.env.SESSION_INDEX.getByName(SESSION_INDEX_NAME);
+		await index.setAssignees(
+			event.sessionId,
+			(issue.assignees ?? []).map((user) => user.login),
+		);
+		if (normalizeIssueState(issue.state) === 'closed') {
+			await index.setArchived(event.sessionId, true);
+		}
+	}
+}
+
+function sessionTarget(event: AgentEvent): SessionTarget {
+	return {
+		installationId: event.installationId,
+		repositoryId: event.repositoryId,
+		owner: event.owner,
+		repo: event.repo,
+		defaultBranch: event.defaultBranch,
+		repoIsPrivate: event.repoIsPrivate,
+		subject: event.subject,
+	};
+}
+
+function agentRepository(event: AgentEvent) {
+	return {
+		sessionId: event.sessionId,
+		installationId: event.installationId,
+		repositoryId: event.repositoryId,
+		owner: event.owner,
+		repo: event.repo,
+		defaultBranch: event.defaultBranch,
+		repoIsPrivate: event.repoIsPrivate,
+		subject: event.subject,
+	};
 }

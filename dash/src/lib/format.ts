@@ -16,8 +16,13 @@ export function categoryLabel(category: string): string {
 	switch (category) {
 		case 'security_advisory':
 			return 'Security advisory';
-		case 'issue':
+		case 'issue_opened':
+		case 'issue_reopened':
+		case 'issue_closed':
+		case 'issue_triage_requested':
 			return 'Issue';
+		case 'issue_comment':
+			return 'Issue comment';
 		case 'advisory_comment':
 			return 'Advisory reply';
 		case 'dash_message':

@@ -33,19 +33,18 @@ GitHub webhooks ─→ Hono ingress (signature verification)
                     └→ router.ts (pure rule table: event → capability dispatch)
                         ├→ ReviewCoordinator DO (one per PR)  ─→ ReviewWorkflow ─→ PullRequestReviewer agent
                         ├→ AdversaryCoordinator DO (one per PR) ─→ AdversaryWorkflow ─→ BlueTeam / PurpleTeam agents
-                        ├→ TriageCoordinator DO (one per issue) ─→ TriageWorkflow ─→ FixVerifier / RetriageJudge agents
                         ├→ AuthorCoordinator DO (one per PR) ─→ AuthorWorkflow ─→ CodeAuthor agent (one conversation per PR)
-                        ├→ AgentEventWorkflow (one per event) ─→ Factory agent (one session per advisory) ─→ GitHub + Discord
+                        ├→ AgentEventWorkflow (one per event) ─→ Factory agent (one session per advisory or issue) ─→ GitHub + Discord
                         ├→ ReleaseSecurityCoordinator DO (one per PR) ─→ ReleaseSecurityWorkflow ─→ ReleaseSecurityReviewer agent
                         ├→ PrSafetyCoordinator DO (one per PR) ─→ PrSafetyWorkflow ─→ rule signals + PrSafetyReviewer agent ─→ Discord
                         └→ MergeRiskCoordinator DO (one per PR) ─→ MergeRiskWorkflow ─→ MergeRiskAssessor agent ─→ one scored PR comment
 ```
 
 - **Router** (`src/router.ts`): deterministic and pure. `pull_request.labeled`
-  → review; `issues.opened|reopened|closed` and human `issue_comment.created`
-  → triage; `issues.assigned`, `pull_request.assigned`, and
-  `pull_request.review_requested` → [personas](#personas);
-  `repository_advisory.reported` → the [Factory agent](#the-factory-agent-srcagent); `pull_request.opened|reopened|synchronize`
+  → review; `issues.opened|reopened|closed`, human `issue_comment.created`,
+  and `repository_advisory.reported` → the [Factory agent](#the-factory-agent-srcagent);
+  `issues.assigned`, `pull_request.assigned`, and
+  `pull_request.review_requested` → [personas](#personas); `pull_request.opened|reopened|synchronize`
   from non-maintainers and dependency bots → [PR safety](#pr-safety-srcpr-safety); human reviews,
   review comments, comments, and failed checks on Factory pull requests → the
   code author; `check_run.completed` on Factory's own `Factory Review` check
@@ -55,15 +54,13 @@ GitHub webhooks ─→ Hono ingress (signature verification)
   per entity serializes work — one active workflow, one pending (newest wins),
   delivery-id dedupe, and a reconcile alarm for self-healing. This replaces
   GitHub Actions' `concurrency` groups.
-- **Workflows**: every side effect is a checkpointed, retried step. The triage
-  workflow re-reads issue labels when it runs and routes through the FSM
-  (`src/triage/fsm.ts`), so queued events always act on fresh state.
+- **Workflows**: every side effect is a checkpointed, retried step.
 - **Agents**: Flue agents, defaulting to Anthropic Claude through a shared
   **Cloudflare AI Gateway**. Repositories can name a different gateway-routed
   model per capability, including Workers AI models (see [Models](#models)).
-  The reviewer gets read-only GitHub tools; the triage
-  classifiers get no tools at all, only the conversation text. Only trusted
-  workflow code writes to GitHub.
+  The reviewer gets read-only GitHub tools. Agents that act (the Factory
+  agent, the code author) do it through tools that run in Worker code; the
+  sandbox never holds a credential.
 
 ## Capabilities
 
@@ -122,40 +119,12 @@ flowchart TB
     R --> M[Maintainer chooses Red or Blue]
 ```
 
-### Triage (`src/triage/`)
+### Triage
 
-A label-driven state machine over issues, with all state living in GitHub
-labels (visible, maintainer-overridable):
-- Issue opened/reopened → the full pipeline (reproduce → diagnose → verify →
-  fix) runs in a **Cloudflare Sandbox container** holding a real checkout of
-  the repository: a hardened blobless clone of the default branch, a
-  `factory/fix-N` branch, the skill seeded into the workspace, an
-  [install and optional build](#bootstrapping-the-checkout) of that checkout,
-  and a shell for building and testing. The workflow then commits and
-  force-pushes any
-  changes (the contents-scoped token exists only inside that one step and
-  never reaches the agent), optionally opens a PR (`autoPrOnFix`), publishes a
-  [preview release](#preview-releases) when configured, generates the triage
-  comment from the pipeline's `report.md`, applies the resolved state label,
-  and selects priority/package labels.
-- While the pipeline runs, the issue carries `triage: in progress` and one
-  delivery-scoped comment updates a checkbox list as each durable stage
-  completes. The same comment becomes the final report, so workflow retries do
-  not create duplicate status comments.
-- Comment on `triage: fix pending` → the FixVerifier agent classifies the
-  reporter's response: confirmed → open the fix PR + `fix verified`;
-  rejected → `fix rejected`.
-- Comment on a re-triageable label → the RetriageJudge agent decides whether
-  new actionable information warrants a re-run.
-- Issue closed → the fix branch is deleted. A closed issue is then out of
-  scope whatever its triage label says: comments on it neither verify a fix nor
-  re-triage, so nothing pushes a branch or opens a pull request for an issue a
-  maintainer has already decided about. Reopening it resumes normal routing.
-- Unexpected failures post a marked comment; three strikes parks the issue in
-  `triage: failed` until a maintainer clears it.
-
-Missing labels are created automatically with sensible colors, so installing
-on a fresh repository requires no setup.
+Issues are handled by the [Factory agent](#issues). The pipeline that used
+to run them, a state machine over the issue's triage label
+(`src/triage/workflow.ts`), is no longer routed to; its sandbox, preview
+release, and label helpers are what the agent's tools are built on.
 
 ### Code author (`src/author/`)
 
@@ -268,21 +237,25 @@ marker on every re-assessment rather than piling up new ones.
 An experiment in a different shape: instead of a fixed pipeline per
 capability, one general agent receives every event, already categorized, and
 acts on it with tools. Its prompt and skills steer it; workflow code doesn't
-decide what to post. Security advisories are the first (and so far only)
-events routed to it; every other capability works exactly as before.
-- **Categorization** (`categories.ts`): the router labels the event — today
-  `security_advisory` for `repository_advisory.reported` — and the agent
-  receives `Here is an event that is a <category>. Run the appropriate skill on
-  it.` followed by the trimmed event JSON.
-- **Sessions**: one Flue agent instance per subject (`advisory:<repoId>:<ghsa>`),
-  persisted in its Durable Object, so later events continue it with full
-  context: `advisory_comment` (someone replied on the advisory) and
-  `dash_message` (a Core team member wrote from the [dash](#the-dash-dash)).
+decide what to post. Security advisories and issues are routed to it; every
+other capability works exactly as before.
+- **Categorization** (`categories.ts`): the router labels the event —
+  `security_advisory`, `issue_opened`, `issue_reopened`, `issue_comment`,
+  `issue_closed`, or `issue_triage_requested` — and the agent receives `Here is
+  an event that is a <category>. Run the appropriate skill on it.` followed by
+  the trimmed event JSON.
+- **Sessions**: one Flue agent instance per subject (`advisory:<repoId>:<ghsa>`,
+  `issue:<repoId>:<number>`), persisted in its Durable Object, so later events
+  continue it with full context, including `advisory_comment` (someone replied
+  on the advisory) and `dash_message` (a Core team member wrote from the
+  [dash](#the-dash-dash)).
 - **`AgentEventWorkflow`** (`workflow.ts`): one per event. It checks
-  repository config and the advisory's state before a session starts, posts the
-  Discord announcement, keeps the session index current, dispatches to the
-  agent, waits, and reports a failed run in Discord.
-- **Tools** run in Worker code and are bound to the session's advisory:
+  repository config (and the advisory's state, or whether an issue event may
+  start a session) before the agent sees anything, posts the advisory's Discord
+  announcement, keeps the session index current, dispatches to the agent,
+  waits, and reports a failed run (in Discord for advisories, on the issue for
+  issues).
+- **Advisory tools** run in Worker code and are bound to the session's advisory:
   `get_advisory`, `list_repository_advisories`, `list_advisory_comments`,
   `comment_on_advisory`, `close_advisory`, `reopen_advisory`, `report_triage`,
   `notify_maintainers`, and `prepare_workspace`. The sandbox is attached only
@@ -307,6 +280,54 @@ events routed to it; every other capability works exactly as before.
   comments, so after Factory comments, an `AdvisoryWatcher` Durable Object
   checks every 12 hours for 3 days and wakes the session when someone other
   than a GitHub App comments.
+
+#### Issues
+
+The bundled `skills/github-issue/` skill drives the agent for issues; the
+investigation itself follows the repository's triage skill (`triage.skill`, or
+Factory's default in `skills/triage/`), which `prepare_workspace` mounts in the
+checkout along with `triage.prWriterSkill`.
+
+Labels are the agent's **output**, not its input. The issue's `triage: *`
+label is its status as people see it on GitHub; the agent sets it with
+`set_issue_status` when its view changes, and reads it as context for the
+next event. Nothing routes on it, so every event reaches the agent, which
+decides what it needs, including nothing at all (a thank-you, a "+1"):
+
+| Event                             | What the agent does                                                                                                                                     |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issue_opened`, `issue_reopened`  | Triages: reproduce, diagnose, verify, fix; comments the report; sets the status; picks priority and package labels                                      |
+| `issue_triage_requested`          | The triage persona was assigned: a fresh triage whatever the status; the persona is unassigned afterwards                                               |
+| `issue_comment` on `fix pending`  | Judges the reporter's verdict: confirmed opens the pull request (`fix verified`), rejected re-triages with the feedback (`fix rejected`), else nothing  |
+| `issue_comment` on other statuses | Re-triages only for new, actionable information (a reproduction, a version not tried, a request to retry); settled statuses need evidence they're wrong |
+| `issue_comment` on a closed issue | Reopens (once per session) only if the comment shows the issue isn't resolved                                                                           |
+| `issue_closed`                    | Usually nothing; Factory deletes the fix branch                                                                                                         |
+
+What stays in code, because it isn't a judgment:
+- **Which events start a session.** New, reopened, and triage-requested
+  issues do. A comment starts one only on an issue that already carries a
+  triage label (Factory triaged it before), so comments on old issues don't.
+- **`in progress` and `failed`.** `prepare_workspace` labels the issue
+  `in progress` while the agent works; if it finishes without setting a
+  status, the previous one is put back. A crashed run sets `failed` with a
+  marked comment, and after three, Factory stops until a maintainer clears the
+  label.
+- **The fix loop's mechanics.** `push_fix_branch` force-pushes
+  `factory/fix-<n>` as the Factory App. `publish_preview_release` dispatches
+  the repository's preview workflow and polls its check, keeping only
+  allowlisted package URLs; the agent writes `{{preview_release}}` in its
+  comment and Worker code fills in the install steps, so the URLs never pass
+  through the model, and `fix_pending` can only be set once a preview of the
+  current branch exists. `open_pull_request` opens the PR from the fix branch,
+  makes sure it closes the issue, labels it `fix verified`, and hands it to
+  the author and reviewer personas.
+- **The fix policy**, from configuration, given to the agent by `get_issue`:
+  `autoPrOnFix` opens the PR as soon as the fix passes its test; otherwise a
+  configured preview release goes to the reporter first (`fix pending`), and
+  without one the branch is pushed for a maintainer (`needs triage`).
+
+The session is archived in the dash while the issue is closed, and its
+assignees are kept current for "Assigned to me".
 
 #### Security advisories
 
@@ -398,7 +419,7 @@ and the assignment is the signal to act:
 
 | Persona    | Signal                                                   | Action                                                                                                                           |
 | ---------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `triage`   | Issue assigned to it                                     | Runs the triage pipeline, whatever the current label, then unassigns itself. Reassign it to run triage again.                    |
+| `triage`   | Issue assigned to it                                     | Asks the Factory agent for a fresh triage, whatever the current status, then unassigns itself. Reassign it to triage again.      |
 | `reviewer` | Review requested from it, or pull request assigned to it | Runs the review capability (a label isn't needed), then withdraws the request or assignment. Re-request it to review again.      |
 | `author`   | Same-repository pull request assigned to it              | Takes ownership and addresses requested changes and failing checks until unassigned (see [Code author](#code-author-srcauthor)). |
 
@@ -518,10 +539,9 @@ triage:
   # autoPrOnFix: false
   # skill: .agents/skills/triage       # overrides the bundled default skill
   # prWriterSkill: .agents/skills/pr-writer # adds repository-specific PR guidance
-  # model: cloudflare-ai-gateway/claude-opus-4-6 # reproduce/diagnose/fix pipeline
+  # model: cloudflare-ai-gateway/claude-opus-4-6 # the Factory agent on issues
   # thinkingLevel: medium # default: high
-  # verificationModel: cloudflare-ai-gateway/claude-haiku-4-5 # classifiers
-  # verificationThinkingLevel: low # omitted means use the model/provider default
+  # verificationModel / verificationThinkingLevel: no longer used
   # installCommand: pnpm install --no-frozen-lockfile # [] to install nothing
   # buildCommand: pnpm build           # one command, a list, or a block scalar
   # previewRelease:

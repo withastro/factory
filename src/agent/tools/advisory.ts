@@ -27,7 +27,7 @@ import {
 	createInstallationClient,
 	credentialsFromWorkerEnv,
 } from '../../github/client.ts';
-import type { FactoryAgentInput } from '../contracts.ts';
+import type { AdvisoryInput } from '../contracts.ts';
 import { SESSION_INDEX_NAME } from '../session-index.ts';
 
 /** What the agent has done on the advisory, across the whole session. */
@@ -61,9 +61,7 @@ const commentBody = v.pipe(
  * reach another repository's or another advisory's state. Credentials stay
  * here, in Worker code; the agent's sandbox never sees them.
  */
-export function useAdvisoryTools(
-	input: FactoryAgentInput,
-): AdvisoryActionState {
+export function useAdvisoryTools(input: AdvisoryInput): AdvisoryActionState {
 	const workerEnv = env as unknown as WorkerEnv;
 	const { owner, repo } = input;
 	const ghsaId = input.subject.ghsaId;

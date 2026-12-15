@@ -153,46 +153,105 @@ describe('webhook dispatch router', () => {
 		});
 	});
 
-	it.each(['opened', 'reopened', 'closed'] as const)(
-		'routes issues.%s to triage',
-		(action) => {
-			const dispatch = routeDelivery(
-				'issues',
-				{ action, installation, repository, issue: { number: 42 } },
-				'delivery-2',
-			);
-			expect(dispatch).toEqual({
-				kind: 'triage',
-				params: {
-					deliveryId: 'delivery-2',
-					installationId: 123,
-					repositoryId: 456,
-					owner: 'withastro',
-					repo: 'astro',
-					issueNumber: 42,
-					defaultBranch: 'main',
-					issueAction: action,
-					repoIsPrivate: false,
-				},
-			});
-		},
-	);
+	const issue = {
+		number: 42,
+		title: 'Dev server crashes',
+		html_url: 'https://github.com/withastro/astro/issues/42',
+		state: 'open',
+		body: 'It crashes <script>',
+		user: { login: 'reporter', type: 'User' },
+		author_association: 'NONE',
+		labels: [{ name: 'triage: needs reproduction' }],
+		assignees: [{ login: 'matthewp' }],
+	};
 
-	it('routes issue_comment.created on an issue to triage', () => {
+	it.each([
+		['opened', 'issue_opened'],
+		['reopened', 'issue_reopened'],
+		['closed', 'issue_closed'],
+	] as const)('routes issues.%s to the agent as %s', (action, category) => {
+		const dispatch = routeDelivery(
+			'issues',
+			{
+				action,
+				installation,
+				repository,
+				issue,
+				sender: { login: 'reporter' },
+			},
+			'delivery-2',
+		);
+		expect(dispatch).toMatchObject({
+			kind: 'agent',
+			event: {
+				eventId: 'delivery-2',
+				category,
+				sessionId: 'issue:456:42',
+				installationId: 123,
+				repositoryId: 456,
+				owner: 'withastro',
+				repo: 'astro',
+				defaultBranch: 'main',
+				repoIsPrivate: false,
+				subject: { type: 'issue', number: 42 },
+				title: 'Dev server crashes',
+				url: issue.html_url,
+				attributes: { category, deliveryId: 'delivery-2', issue: '42' },
+			},
+		});
+		if (dispatch.kind !== 'agent') throw new Error('expected agent');
+		expect(dispatch.event.body).toContain(
+			`Here is an event that is a \`${category}\`.`,
+		);
+		expect(dispatch.event.body).toContain('"triage: needs reproduction"');
+		expect(dispatch.event.body).toContain('"matthewp"');
+		// Reporter text can't open a tag in the agent's prompt.
+		expect(dispatch.event.body).not.toContain('<script>');
+		// The body travels with the events that start a triage.
+		expect(dispatch.event.body.includes('It crashes')).toBe(
+			action !== 'closed',
+		);
+	});
+
+	it('routes issue_comment.created on an issue to the agent', () => {
 		const dispatch = routeDelivery(
 			'issue_comment',
 			{
 				action: 'created',
 				installation,
 				repository,
-				issue: { number: 42 },
-				comment: { user: { login: 'reporter', type: 'User' } },
+				issue,
+				comment: {
+					user: { login: 'reporter', type: 'User' },
+					author_association: 'NONE',
+					body: 'Here is a reproduction',
+				},
+				sender: { login: 'reporter' },
 			},
 			'delivery-3',
 		);
 		expect(dispatch).toMatchObject({
-			kind: 'triage',
-			params: { issueAction: 'comment', commentAuthor: 'reporter' },
+			kind: 'agent',
+			event: {
+				category: 'issue_comment',
+				sessionId: 'issue:456:42',
+				attributes: { sender: 'reporter' },
+			},
+		});
+		if (dispatch.kind !== 'agent') throw new Error('expected agent');
+		expect(dispatch.event.body).toContain('Here is a reproduction');
+		expect(dispatch.event.body).not.toContain('It crashes');
+	});
+
+	it('refreshes the dash assignees when an issue is unassigned', () => {
+		const dispatch = routeDelivery(
+			'issues',
+			{ action: 'unassigned', installation, repository, issue },
+			'delivery-3b',
+		);
+		expect(dispatch).toEqual({
+			kind: 'issue-assignees',
+			params: { repositoryId: 456, issueNumber: 42, assignees: ['matthewp'] },
 		});
 	});
 
@@ -265,7 +324,7 @@ describe('webhook dispatch router', () => {
 		expect(dispatch.kind).toBe('none');
 	});
 
-	it('routes private repositories to triage with the private flag set', () => {
+	it('routes issues in private repositories with the private flag set', () => {
 		const dispatch = routeDelivery(
 			'issues',
 			{
@@ -277,8 +336,8 @@ describe('webhook dispatch router', () => {
 			'delivery-6',
 		);
 		expect(dispatch).toMatchObject({
-			kind: 'triage',
-			params: { issueNumber: 42, repoIsPrivate: true },
+			kind: 'agent',
+			event: { subject: { type: 'issue', number: 42 }, repoIsPrivate: true },
 		});
 	});
 
