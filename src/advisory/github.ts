@@ -310,6 +310,132 @@ export async function setAdvisoryState(
 	return toAdvisorySnapshot(response.data);
 }
 
+/** Credit roles GitHub accepts on a repository advisory. */
+export const ADVISORY_CREDIT_TYPES = [
+	'analyst',
+	'finder',
+	'reporter',
+	'coordinator',
+	'remediation_developer',
+	'remediation_reviewer',
+	'remediation_verifier',
+	'tool',
+	'sponsor',
+	'other',
+] as const;
+
+const shortText = (max: number) =>
+	v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(max));
+
+/**
+ * A maintainer-requested edit of an advisory's content; omitted fields are
+ * kept. `packages` and `credits` each replace the whole list. GitHub derives
+ * the severity from a CVSS vector and rejects both together.
+ */
+export const advisoryEditSchema = v.pipe(
+	v.object({
+		summary: v.optional(shortText(1_024)),
+		description: v.optional(shortText(65_000)),
+		cvssVector: v.optional(
+			v.pipe(
+				v.string(),
+				v.trim(),
+				v.regex(/^CVSS:3\.[01]\/[A-Z:/HLNPRUC]+$/, 'Use a CVSS 3.1 vector.'),
+			),
+		),
+		severity: v.optional(v.picklist(['critical', 'high', 'medium', 'low'])),
+		cweIds: v.optional(
+			v.array(v.pipe(v.string(), v.trim(), v.regex(/^CWE-\d+$/))),
+		),
+		packages: v.optional(
+			v.pipe(
+				v.array(
+					v.object({
+						ecosystem: v.picklist([
+							'npm',
+							'pip',
+							'maven',
+							'nuget',
+							'composer',
+							'go',
+							'rubygems',
+							'rust',
+							'erlang',
+							'actions',
+							'pub',
+							'swift',
+							'other',
+						]),
+						name: shortText(214),
+						vulnerableVersions: shortText(256),
+						patchedVersions: v.nullable(shortText(256)),
+					}),
+				),
+				v.minLength(1),
+			),
+		),
+		credits: v.optional(
+			v.array(
+				v.object({
+					login: v.pipe(
+						v.string(),
+						v.trim(),
+						v.transform((login) => login.replace(/^@/, '')),
+						v.regex(/^[A-Za-z0-9-]{1,39}$/),
+					),
+					type: v.picklist(ADVISORY_CREDIT_TYPES),
+				}),
+			),
+		),
+	}),
+	v.check(
+		(edit) => Object.values(edit).some((value) => value !== undefined),
+		'Pass at least one field to change.',
+	),
+	v.check(
+		(edit) => !(edit.cvssVector && edit.severity),
+		'Pass either cvssVector or severity, not both: GitHub derives the severity from the vector.',
+	),
+);
+
+export type AdvisoryEdit = v.InferOutput<typeof advisoryEditSchema>;
+
+/** The PATCH body for an edit: GitHub's field names, omitted fields left out. */
+export function advisoryEditBody(edit: AdvisoryEdit): Record<string, unknown> {
+	const body: Record<string, unknown> = {};
+	if (edit.summary !== undefined) body.summary = edit.summary;
+	if (edit.description !== undefined) body.description = edit.description;
+	if (edit.cvssVector !== undefined) {
+		body.cvss_vector_string = edit.cvssVector;
+	} else if (edit.severity !== undefined) {
+		body.severity = edit.severity;
+	}
+	if (edit.cweIds !== undefined) body.cwe_ids = edit.cweIds;
+	if (edit.packages !== undefined) {
+		body.vulnerabilities = edit.packages.map((entry) => ({
+			package: { ecosystem: entry.ecosystem, name: entry.name },
+			vulnerable_version_range: entry.vulnerableVersions,
+			patched_versions: entry.patchedVersions,
+		}));
+	}
+	if (edit.credits !== undefined) body.credits = edit.credits;
+	return body;
+}
+
+export async function updateAdvisory(
+	client: InstallationClient,
+	owner: string,
+	repo: string,
+	ghsaId: string,
+	edit: AdvisoryEdit,
+): Promise<AdvisorySnapshot> {
+	const response = await client.request(
+		'PATCH /repos/{owner}/{repo}/security-advisories/{ghsa_id}',
+		{ owner, repo, ghsa_id: ghsaId, ...advisoryEditBody(edit) },
+	);
+	return toAdvisorySnapshot(response.data);
+}
+
 /**
  * Comments that should wake the agent: written after `afterId` by someone
  * other than a GitHub App (Factory's own comments are App comments).

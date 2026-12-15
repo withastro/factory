@@ -12,6 +12,8 @@ import {
 	formatTriageMessages,
 } from '../../advisory/discord-output.ts';
 import {
+	advisoryEditBody,
+	advisoryEditSchema,
 	createAdvisoryComment,
 	listAdvisoryComments,
 	listKnownAdvisories,
@@ -19,6 +21,7 @@ import {
 	renderAdvisoryMarkdown,
 	renderAdvisorySummaries,
 	setAdvisoryState,
+	updateAdvisory,
 } from '../../advisory/github.ts';
 import { storePrivateAdvisoryReport } from '../../advisory/report-store.ts';
 import { createDiscordClient, discordNonce } from '../../discord/client.ts';
@@ -234,6 +237,30 @@ export function useAdvisoryTools(input: AdvisoryInput): AdvisoryActionState {
 			setActions((previous) => ({ ...previous, closed: true }));
 			await setSessionArchived(true);
 			return { output: { state: updated.state, changed: true } };
+		},
+	});
+
+	useTool({
+		name: 'update_advisory',
+		description: `Edit ${ghsaId}'s content: title (summary), description, CVSS vector or severity, CWEs, affected packages, and credits. Use only when a maintainer asks you to. Omitted fields stay as they are; packages and credits each replace the whole list, so pass every entry you want kept. The reporter and collaborators see the change. Only while the advisory is in triage or draft. Maintainers are told in Discord which fields changed.`,
+		input: advisoryEditSchema,
+		async run({ data, toolCallId }) {
+			const client = await github();
+			const current = await loadAdvisory(client, owner, repo, ghsaId);
+			if (!OPEN_STATES.has(current.state)) {
+				throw new Error(
+					`${ghsaId} is ${current.state}; only an advisory in triage or draft can be edited from here. A maintainer can edit it on GitHub.`,
+				);
+			}
+			const updated = await updateAdvisory(client, owner, repo, ghsaId, data);
+			const fields = Object.keys(advisoryEditBody(data)).map((field) =>
+				field === 'vulnerabilities' ? 'affected packages' : field,
+			);
+			await postNote(
+				`Updated [${ghsaId}](<${current.url}>) at a maintainer's request: ${fields.join(', ').replaceAll('_', ' ')}.`,
+				`edit:${toolCallId}`,
+			);
+			return renderAdvisoryMarkdown(updated);
 		},
 	});
 
