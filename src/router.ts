@@ -8,18 +8,25 @@
  * Routing rules:
  * - `pull_request.labeled`            → review (label match is checked later
  *                                        against repository configuration)
- * - `issues.opened|reopened|closed`   → triage
- * - `issue_comment.created`           → triage, unless the comment is on a
- *                                        pull request or written by a bot
- *                                        (bot filtering prevents self-trigger
+ * - `issues.opened|reopened|closed`   → the Factory agent, categorized as
+ *                                        `issue_opened`, `issue_reopened`,
+ *                                        `issue_closed`
+ * - `issue_comment.created`           → the Factory agent (`issue_comment`),
+ *                                        unless the comment is on a pull
+ *                                        request or written by a bot (bot
+ *                                        filtering prevents self-trigger
  *                                        loops). Bot filtering covers GitHub
  *                                        App accounts (`user.type === 'Bot'`)
  *                                        and known user-account bots such as
  *                                        astrobot-houston, so another bot's
- *                                        comment can never start a triage.
+ *                                        comment can never wake the agent.
  * - `issues.assigned`,                → persona assignment (the assignee is
  *   `pull_request.assigned`,            resolved against the repository's
- *   `pull_request.review_requested`     configured personas later)
+ *   `pull_request.review_requested`     configured personas later; the
+ *                                        triage persona on an issue becomes
+ *                                        `issue_triage_requested`)
+ * - `issues.unassigned`               → refresh the issue session's
+ *                                        assignees in the dash
  * - `repository_advisory.reported`    → the Factory agent, categorized as
  *                                        `security_advisory` (a private
  *                                        vulnerability report was submitted)
@@ -38,7 +45,12 @@
  *                                        can start it)
  */
 
-import { categorizeRepositoryAdvisory } from './agent/categories.ts';
+import {
+	assigneeLogins,
+	categorizeIssueEvent,
+	categorizeRepositoryAdvisory,
+	type WebhookIssue,
+} from './agent/categories.ts';
 import type { AgentEvent } from './agent/contracts.ts';
 import { isBotAuthor } from './github/bots.ts';
 import { prSafetyScope } from './pr-safety/scope.ts';
@@ -53,7 +65,6 @@ import {
 } from './release-security/contracts.ts';
 import { REVIEW_CHECK_NAME } from './review/checks.ts';
 import { CHANGES_REQUESTED_VERDICT_MARKER } from './review/verdict.ts';
-import type { TriageWorkflowParams } from './triage/contracts.ts';
 
 export interface ReviewIntentParams {
 	deliveryId: string;
@@ -70,7 +81,12 @@ export interface ReviewIntentParams {
 
 /** Where a persona assignment landed. */
 export type PersonaSubject =
-	| { type: 'issue'; issueNumber: number }
+	| {
+			type: 'issue';
+			issueNumber: number;
+			/** The issue as delivered, for the agent event a triage request becomes. */
+			issue: WebhookIssue;
+	  }
 	| {
 			type: 'pull_request';
 			pullNumber: number;
@@ -95,6 +111,15 @@ export interface PersonaAssignmentIntent {
 	login: string;
 	signal: 'assigned' | 'review-requested';
 	subject: PersonaSubject;
+	/** Who assigned or requested, when the delivery says. */
+	sender?: string;
+}
+
+/** An issue's assignees changed; the dash shows them on its session. */
+export interface IssueAssigneesIntent {
+	repositoryId: number;
+	issueNumber: number;
+	assignees: string[];
 }
 
 /**
@@ -146,7 +171,7 @@ export type Dispatch =
 	| { kind: 'review'; params: ReviewIntentParams }
 	| { kind: 'persona-assignment'; params: PersonaAssignmentIntent }
 	| { kind: 'author-activity'; params: AuthorActivityIntent }
-	| { kind: 'triage'; params: TriageWorkflowParams }
+	| { kind: 'issue-assignees'; params: IssueAssigneesIntent }
 	| { kind: 'agent'; event: AgentEvent }
 	| { kind: 'pr-safety'; params: PrSafetyIntent }
 	| { kind: 'release-security'; params: ReleaseSecurityWorkflowParams }
@@ -233,12 +258,12 @@ interface WebhookPayload {
 		app?: { id?: number };
 		pull_requests?: Array<{ number?: number; head?: { sha?: string } }>;
 	};
-	issue?: {
-		number: number;
-		pull_request?: unknown;
-		assignees?: WebhookUser[] | null;
-	};
+	issue?: WebhookIssue;
 	comment?: {
+		id?: number;
+		html_url?: string;
+		body?: string | null;
+		author_association?: string;
 		user?: WebhookUser | null;
 	};
 	repository_advisory?: Record<string, unknown> & { ghsa_id?: string };
@@ -338,50 +363,34 @@ export function routeDelivery(
 		};
 	}
 
-	if (eventName === 'issues') {
-		const action = payload.action;
-		if (action !== 'opened' && action !== 'reopened' && action !== 'closed') {
-			return { kind: 'none', reason: `Unhandled issues action: ${action}.` };
-		}
+	if (eventName === 'issues' && payload.action === 'unassigned') {
 		if (!payload.issue) {
 			return { kind: 'none', reason: 'The issues delivery has no issue.' };
 		}
 		return {
-			kind: 'triage',
+			kind: 'issue-assignees',
 			params: {
-				...base,
+				repositoryId: repository.id,
 				issueNumber: payload.issue.number,
-				defaultBranch: repository.default_branch,
-				issueAction: action,
-				repoIsPrivate: repository.private,
+				assignees: assigneeLogins(payload.issue.assignees),
 			},
 		};
 	}
 
+	if (eventName === 'issues') {
+		return categorizeIssueEvent('issues', payload, repositoryContext);
+	}
+
 	if (eventName === 'issue_comment' && payload.action === 'created') {
-		const issue = payload.issue;
-		if (!issue) {
-			return { kind: 'none', reason: 'The comment delivery has no issue.' };
-		}
 		// Pull request comments were routed to the author capability above.
 		const commentAuthor = payload.comment?.user?.login;
-		if (payload.comment?.user?.type === 'Bot' || isBotAuthor(commentAuthor)) {
+		if (isBot(payload.comment?.user)) {
 			return {
 				kind: 'none',
 				reason: `Comment from bot (${commentAuthor ?? 'unknown'}).`,
 			};
 		}
-		return {
-			kind: 'triage',
-			params: {
-				...base,
-				issueNumber: issue.number,
-				defaultBranch: repository.default_branch,
-				issueAction: 'comment',
-				commentAuthor: payload.comment?.user?.login,
-				repoIsPrivate: repository.private,
-			},
-		};
+		return categorizeIssueEvent('issue_comment', payload, repositoryContext);
 	}
 
 	return {
@@ -465,10 +474,17 @@ function routePersonaAssignment(
 		if (!payload.issue) {
 			return { kind: 'none', reason: 'The issues delivery has no issue.' };
 		}
-		return personaAssignment(payload.assignee, context, 'assigned', {
-			type: 'issue',
-			issueNumber: payload.issue.number,
-		});
+		return personaAssignment(
+			payload.assignee,
+			context,
+			'assigned',
+			{
+				type: 'issue',
+				issueNumber: payload.issue.number,
+				issue: payload.issue,
+			},
+			payload.sender?.login,
+		);
 	}
 
 	if (
@@ -504,6 +520,7 @@ function personaAssignment(
 	context: RepositoryContext,
 	signal: PersonaAssignmentIntent['signal'],
 	subject: PersonaSubject,
+	sender?: string,
 ): Dispatch {
 	const login = user?.login;
 	if (!login) {
@@ -517,7 +534,13 @@ function personaAssignment(
 	}
 	return {
 		kind: 'persona-assignment',
-		params: { ...context, login, signal, subject },
+		params: {
+			...context,
+			login,
+			signal,
+			subject,
+			...(sender ? { sender } : {}),
+		},
 	};
 }
 

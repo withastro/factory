@@ -5,6 +5,12 @@ import {
 	adversaryWorkflowParamsSchema,
 } from '../adversary/contracts.ts';
 import { matchesAdversaryTrigger } from '../adversary/setup.ts';
+import {
+	assigneeLogins,
+	issueTriageRequestedEvent,
+} from '../agent/categories.ts';
+import { issueSessionId } from '../agent/contracts.ts';
+import { SESSION_INDEX_NAME } from '../agent/session-index.ts';
 import { startAgentEvent } from '../agent/start.ts';
 import {
 	type AuthorWorkflowParams,
@@ -46,6 +52,7 @@ import { matchesReviewTrigger } from '../review/setup.ts';
 import {
 	type AuthorActivityIntent,
 	type Dispatch,
+	type IssueAssigneesIntent,
 	type MergeRiskIntent,
 	type PersonaAssignmentIntent,
 	type PrSafetyIntent,
@@ -53,10 +60,31 @@ import {
 	type ReviewIntentParams,
 	routeDelivery,
 } from '../router.ts';
-import {
-	type TriageWorkflowParams,
-	triageCoordinatorKey,
-} from '../triage/contracts.ts';
+
+/**
+ * Keep an issue session's assignees current for the dash's "Assigned to me".
+ * A no-op when Factory has no session for the issue. Best effort: it's a
+ * display detail, never a reason to fail a delivery.
+ */
+async function updateIssueAssignees(
+	env: AppHonoEnv['Bindings'],
+	intent: IssueAssigneesIntent,
+): Promise<void> {
+	try {
+		await env.SESSION_INDEX.getByName(SESSION_INDEX_NAME).setAssignees(
+			issueSessionId(intent.repositoryId, intent.issueNumber),
+			intent.assignees,
+		);
+	} catch (error) {
+		console.warn(
+			JSON.stringify({
+				message: 'Could not update issue session assignees',
+				...intent,
+				error: error instanceof Error ? error.message : String(error),
+			}),
+		);
+	}
+}
 
 export const githubChannel = createGitHubChannel<AppHonoEnv>({
 	webhookSecret: requiredProcessEnv('GITHUB_WEBHOOK_SECRET'),
@@ -77,18 +105,10 @@ export const githubChannel = createGitHubChannel<AppHonoEnv>({
 				return dispatchPersonaAssignment(c.env, dispatch.params, delivery);
 			case 'author-activity':
 				return dispatchAuthorActivity(c.env, dispatch.params, delivery);
-			case 'triage': {
-				const coordinator = c.env.TRIAGE_COORDINATOR.getByName(
-					triageCoordinatorKey(dispatch.params),
-				);
-				const admission = await coordinator.enqueue(dispatch.params);
-				logAdmitted(delivery, 'triage', admission.disposition);
-				return Response.json({
-					accepted: true,
-					capability: 'triage',
-					...admission,
-				});
-			}
+			case 'issue-assignees':
+				await updateIssueAssignees(c.env, dispatch.params);
+				logAdmitted(delivery, 'issue-assignees', 'updated');
+				return Response.json({ accepted: true, capability: 'issue-assignees' });
 			case 'agent': {
 				const admission = await startAgentEvent(c.env, dispatch.event);
 				logAdmitted(delivery, 'agent', admission.disposition);
@@ -249,6 +269,14 @@ async function dispatchPersonaAssignment(
 		intent.repo,
 		configurationSha ?? intent.defaultBranch,
 	);
+	if (subject.type === 'issue') {
+		// Whoever was assigned, the dash shows the issue's assignees.
+		await updateIssueAssignees(env, {
+			repositoryId: intent.repositoryId,
+			issueNumber: subject.issueNumber,
+			assignees: assigneeLogins(subject.issue.assignees),
+		});
+	}
 	const persona = resolvePersona(config.personas, intent.login);
 	const decline = (reason: string) => {
 		logAdmitted(delivery, 'persona', 'rejected', reason);
@@ -260,26 +288,32 @@ async function dispatchPersonaAssignment(
 		if (persona !== 'triage' || intent.signal !== 'assigned') {
 			return decline(`The ${persona} persona does not act on issues.`);
 		}
-		const params: TriageWorkflowParams = {
-			deliveryId: intent.deliveryId,
-			installationId: intent.installationId,
-			repositoryId: intent.repositoryId,
-			owner: intent.owner,
-			repo: intent.repo,
-			issueNumber: subject.issueNumber,
-			defaultBranch: intent.defaultBranch,
-			issueAction: 'assigned',
-			assignee: intent.login,
-			repoIsPrivate: intent.repoIsPrivate,
-		};
-		const coordinator = env.TRIAGE_COORDINATOR.getByName(
-			triageCoordinatorKey(params),
+		if (!config.triage.enabled) {
+			return decline('Triage is disabled for this repository.');
+		}
+		const event = issueTriageRequestedEvent(
+			{
+				deliveryId: intent.deliveryId,
+				installationId: intent.installationId,
+				repositoryId: intent.repositoryId,
+				owner: intent.owner,
+				repo: intent.repo,
+				defaultBranch: intent.defaultBranch,
+				repoIsPrivate: intent.repoIsPrivate,
+			},
+			{
+				issue: subject.issue,
+				sender: intent.sender ?? null,
+				persona: intent.login,
+			},
 		);
-		const admission = await coordinator.enqueue(params);
-		logAdmitted(delivery, 'triage', admission.disposition);
+		const admission = await startAgentEvent(env, event);
+		logAdmitted(delivery, 'agent', admission.disposition);
 		return Response.json({
 			accepted: true,
-			capability: 'triage',
+			capability: 'agent',
+			category: event.category,
+			sessionId: event.sessionId,
 			persona,
 			...admission,
 		});
@@ -606,11 +640,11 @@ function routedTarget(dispatch: Dispatch): Record<string, unknown> {
 				pullNumber: dispatch.params.pullNumber,
 				activity: dispatch.params.activity,
 			};
-		case 'triage':
+		case 'issue-assignees':
 			return {
-				repo: `${dispatch.params.owner}/${dispatch.params.repo}`,
+				repositoryId: dispatch.params.repositoryId,
 				issueNumber: dispatch.params.issueNumber,
-				issueAction: dispatch.params.issueAction,
+				assignees: dispatch.params.assignees,
 			};
 		case 'agent':
 			return {
@@ -654,7 +688,7 @@ function logAdmitted(
 	delivery: DeliveryContext,
 	capability:
 		| 'review'
-		| 'triage'
+		| 'issue-assignees'
 		| 'agent'
 		| 'release-security'
 		| 'pr-safety'

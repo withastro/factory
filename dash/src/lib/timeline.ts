@@ -291,6 +291,14 @@ function eventItem(message: TranscriptMessage): TimelineItem {
 	};
 }
 
+const ISSUE_ACTIONS: Record<string, string> = {
+	issue_opened: 'opened the issue',
+	issue_reopened: 'reopened the issue',
+	issue_closed: 'closed the issue',
+	issue_comment: 'commented',
+	issue_triage_requested: 'asked for a triage',
+};
+
 function eventSummary(
 	category: string,
 	event: Record<string, unknown> | null,
@@ -306,15 +314,11 @@ function eventSummary(
 					: `${action} a security advisory`,
 		};
 	}
-	if (category === 'issue' || category.startsWith('issue_')) {
+	if (category.startsWith('issue_')) {
 		const sender = typeof event?.sender === 'string' ? event.sender : null;
-		const action = typeof event?.action === 'string' ? event.action : null;
 		return {
 			actor: sender ? `@${sender}` : null,
-			action:
-				action && action !== 'opened'
-					? `${action} the issue`
-					: 'opened an issue',
+			action: ISSUE_ACTIONS[category] ?? 'updated the issue',
 		};
 	}
 	if (category === 'advisory_comment') {

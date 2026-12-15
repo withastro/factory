@@ -50,6 +50,7 @@ describe('persona assignment routing', () => {
 					repository,
 					issue: { number: 12 },
 					assignee: { login: 'astro-triage', type: 'User' },
+					sender: { login: 'matthewp', type: 'User' },
 				},
 				'delivery-1',
 			),
@@ -59,7 +60,8 @@ describe('persona assignment routing', () => {
 				...context,
 				login: 'astro-triage',
 				signal: 'assigned',
-				subject: { type: 'issue', issueNumber: 12 },
+				subject: { type: 'issue', issueNumber: 12, issue: { number: 12 } },
+				sender: 'matthewp',
 			},
 		});
 	});
@@ -277,7 +279,7 @@ describe('author activity routing', () => {
 		).toBe('none');
 	});
 
-	it('still routes issue comments to triage', () => {
+	it('still routes issue comments to the agent', () => {
 		expect(
 			routeDelivery(
 				'issue_comment',
@@ -290,7 +292,7 @@ describe('author activity routing', () => {
 				},
 				'delivery-1',
 			).kind,
-		).toBe('triage');
+		).toBe('agent');
 	});
 
 	it('routes failed check suites and workflow runs on same-repository branches', () => {

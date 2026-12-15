@@ -10,6 +10,7 @@ import {
 	createScopedInstallationToken,
 	credentialsFromWorkerEnv,
 } from '../../github/client.ts';
+import type { SkillSnapshot } from '../../github/skill.ts';
 import {
 	destroyTriageSandbox,
 	ensureTriageWorkspace,
@@ -33,6 +34,18 @@ function workBranch(sessionId: string): string {
 	);
 }
 
+export interface WorkspaceOptions {
+	/** The local branch the checkout sits on; pushed as-is by issue sessions. */
+	branch?: string;
+	/**
+	 * Repository skills to mount in the checkout (read fresh each time), so
+	 * they're discovered as workspace skills. Kept out of git.
+	 */
+	skills?: () => Promise<SkillSnapshot[]>;
+	/** Runs when the agent starts preparing a workspace. */
+	onPrepare?: () => Promise<void>;
+}
+
 export interface Workspace {
 	ready: boolean;
 	/** The session's sandbox, for Worker code that acts on the checkout. */
@@ -52,7 +65,10 @@ export interface Workspace {
  * repositories clone anonymously, and private ones clone once with a
  * short-lived read token that isn't persisted.
  */
-export function useWorkspace(input: FactoryAgentInput): Workspace {
+export function useWorkspace(
+	input: FactoryAgentInput,
+	options: WorkspaceOptions = {},
+): Workspace {
 	const workerEnv = env as unknown as WorkerEnv;
 	const [ready, setReady] = usePersistentState('workspaceReady', false);
 	const sandbox = () =>
@@ -69,6 +85,17 @@ export function useWorkspace(input: FactoryAgentInput): Workspace {
 			durable: true,
 			timeoutMs: 60 * 60 * 1_000,
 			async run({ step }) {
+				const onPrepare = options.onPrepare;
+				if (onPrepare) {
+					await step.do('mark in progress', async () => {
+						await onPrepare();
+						return true;
+					});
+				}
+				const skills = options.skills;
+				const mounted = skills
+					? await step.do('read repository skills', skills)
+					: [];
 				const setup = async () => {
 					const cloneToken = input.repoIsPrivate
 						? await createScopedInstallationToken(
@@ -81,7 +108,8 @@ export function useWorkspace(input: FactoryAgentInput): Workspace {
 						owner: input.owner,
 						repo: input.repo,
 						defaultBranch: input.defaultBranch,
-						fixBranch: workBranch(input.sessionId),
+						fixBranch: options.branch ?? workBranch(input.sessionId),
+						skills: mounted,
 						cloneToken,
 					});
 				};
@@ -129,6 +157,7 @@ export function useWorkspace(input: FactoryAgentInput): Workspace {
 						branch: input.defaultBranch,
 						installed: input.installCommand.length > 0,
 						built: input.buildCommand.length > 0,
+						skills: mounted.map((skill) => skill.directory),
 						note: 'Your shell tools now run in the checkout. Put scratch projects under /tmp, never inside the checkout.',
 					},
 				};

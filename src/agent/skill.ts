@@ -1,3 +1,4 @@
+import issueSkillMd from '../../skills/github-issue/skill.md';
 import skillMd from '../../skills/security-advisory/skill.md';
 import { createSkillSnapshot, type SkillSnapshot } from '../github/skill.ts';
 
@@ -10,5 +11,16 @@ import { createSkillSnapshot, type SkillSnapshot } from '../github/skill.ts';
 export function bundledAdvisorySkill(): SkillSnapshot {
 	return createSkillSnapshot('.agents/skills/security-advisory', {
 		'SKILL.md': skillMd,
+	});
+}
+
+/**
+ * The bundled issue skill: how Factory handles activity on an issue —
+ * statuses, comments, the fix loop. The investigation itself follows the
+ * repository's triage skill, mounted in the checkout.
+ */
+export function bundledIssueSkill(): SkillSnapshot {
+	return createSkillSnapshot('.agents/skills/github-issue', {
+		'SKILL.md': issueSkillMd,
 	});
 }

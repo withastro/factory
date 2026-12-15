@@ -18,7 +18,7 @@ import {
 	commitAndPushFastForward,
 	workspaceHasChanges,
 } from '../../triage/sandbox.ts';
-import type { FactoryAgentInput } from '../contracts.ts';
+import type { AdvisoryInput } from '../contracts.ts';
 import {
 	disclosingText,
 	type FixDestination,
@@ -78,7 +78,7 @@ interface Target {
  * config, and the agent's shell never commits or pushes itself.
  */
 export function usePullRequestTools(
-	input: FactoryAgentInput,
+	input: AdvisoryInput,
 	workspace: Workspace,
 ): void {
 	const workerEnv = env as unknown as WorkerEnv;

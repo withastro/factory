@@ -422,15 +422,15 @@ function issueSessions(): FixtureSession[] {
 	}): FixtureSession => {
 		const repo = input.repo ?? 'withastro/astro';
 		const at = start - input.ago;
-		const id = `issue:${repo}#${input.number}`;
+		const id = `issue:${repo === 'withastro/astro' ? 348060227 : 296522719}:${input.number}`;
 		const submission = `sub-issue-${input.number}`;
 		return {
 			summary: {
 				id,
-				category: 'issue',
+				category: 'issue_opened',
 				kind: 'issue',
 				assignees: input.assignees,
-				lastCategory: 'issue',
+				lastCategory: 'issue_opened',
 				repository: repo,
 				subject: `issue #${input.number}`,
 				title: input.title,
@@ -449,8 +449,8 @@ function issueSessions(): FixtureSession[] {
 							`evt-issue-${input.number}`,
 							submission,
 							at,
-							{ category: 'issue' },
-							eventPrompt('issue', {
+							{ category: 'issue_opened' },
+							eventPrompt('issue_opened', {
 								repository: repo,
 								action: 'opened',
 								sender: input.sender,
