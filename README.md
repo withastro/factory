@@ -303,6 +303,11 @@ decides what it needs, including nothing at all (a thank-you, a "+1"):
 | `issue_comment` on a closed issue | Reopens (once per session) only if the comment shows the issue isn't resolved                                                                           |
 | `issue_closed`                    | Usually nothing; Factory deletes the fix branch                                                                                                         |
 
+The agent can also close an issue (`close_issue`, after a comment saying why)
+when it's clearly done: not a bug in the project, a duplicate, or already
+fixed in a release. It leaves issues open when in doubt, while waiting on the
+reporter, and while a fix pull request is open (the tool refuses that case).
+
 What stays in code, because it isn't a judgment:
 - **Which events start a session.** New, reopened, and triage-requested
   issues do. A comment starts one only on an issue that already carries a
