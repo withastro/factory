@@ -29,6 +29,12 @@ export interface SessionSummary {
 	 * subjects without assignees, such as advisories.
 	 */
 	assignees: string[];
+	/**
+	 * An advisory's latest triage verdict (`vulnerability`,
+	 * `not-vulnerability`, `duplicate`, `needs-information`), from its most
+	 * recent `report_triage`. Null until the agent reports, and for issues.
+	 */
+	verdict: string | null;
 	/** The category of the most recent event. */
 	lastCategory: string;
 	/** `owner/repo`. */
@@ -80,6 +86,30 @@ export type TranscriptPart =
 			errorText?: string;
 	  }
 	| { type: string; [key: string]: unknown };
+
+/**
+ * The verdict of the last successful `report_triage` in a transcript, for
+ * sessions that reported before verdicts were indexed.
+ */
+export function lastReportedVerdict(
+	transcript: Pick<SessionTranscript, 'messages'>,
+): string | null {
+	let verdict: string | null = null;
+	for (const message of transcript.messages) {
+		for (const part of message.parts) {
+			if (
+				part.type === 'dynamic-tool' &&
+				part.toolName === 'report_triage' &&
+				part.state === 'output-available'
+			) {
+				const value = (part.input as { verdict?: unknown } | undefined)
+					?.verdict;
+				if (typeof value === 'string') verdict = value;
+			}
+		}
+	}
+	return verdict;
+}
 
 export interface SessionDetail {
 	session: SessionSummary;

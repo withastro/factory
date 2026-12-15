@@ -93,8 +93,19 @@ export function viewCounts(
 	};
 }
 
-/** A session's page, remembering which view it was opened from. */
-export function sessionHref(id: string, view: ViewId): string {
+/**
+ * A session's page, remembering the view it was opened from and the list's
+ * filters, so the list beside it stays as it was.
+ */
+export function sessionHref(
+	id: string,
+	view: ViewId,
+	filters: URLSearchParams = new URLSearchParams(),
+): string {
 	const path = `${BASE}/s/${encodeURIComponent(id)}`;
-	return view === 'all' ? path : `${path}?view=${view}`;
+	const params = new URLSearchParams(filters);
+	if (view !== 'all') params.set('view', view);
+	else params.delete('view');
+	const query = params.toString();
+	return query ? `${path}?${query}` : path;
 }

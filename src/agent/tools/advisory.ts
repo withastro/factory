@@ -334,6 +334,21 @@ export function useAdvisoryTools(input: AdvisoryInput): AdvisoryActionState {
 				...previous,
 				reports: previous.reports + 1,
 			}));
+			try {
+				await workerEnv.SESSION_INDEX.getByName(SESSION_INDEX_NAME).setVerdict(
+					input.sessionId,
+					data.verdict,
+				);
+			} catch (error) {
+				// Display only: the dash's verdict filter.
+				console.warn(
+					JSON.stringify({
+						message: 'Could not index the advisory verdict',
+						sessionId: input.sessionId,
+						error: error instanceof Error ? error.message : String(error),
+					}),
+				);
+			}
 			return {
 				output: { reported: true, discord: Boolean(target), reportKey },
 			};

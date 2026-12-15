@@ -120,6 +120,15 @@ export function IssueIcon(props: IconProps) {
 	);
 }
 
+export function SearchIcon(props: IconProps) {
+	return (
+		<Svg {...props}>
+			<circle cx="7" cy="7" r="4.25" />
+			<path d="m10.25 10.25 3 3" />
+		</Svg>
+	);
+}
+
 export function Reply(props: IconProps) {
 	return (
 		<Svg {...props}>
