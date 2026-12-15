@@ -26,7 +26,7 @@ import {
 	verdictLabel,
 } from '../lib/list-query.ts';
 import { inView, sessionHref, VIEWS, type ViewId } from '../lib/views.ts';
-import { Inbox, SearchIcon, StatusIcon } from './Icons.tsx';
+import { FilterIcon, Inbox, SearchIcon, StatusIcon } from './Icons.tsx';
 
 const GROUPS: DisplayStatus[] = ['running', 'failed', 'idle'];
 
@@ -50,6 +50,18 @@ export function SessionList(props: {
 	const [all, setSessions] = createSignal(() => props.sessions);
 	const [query, setQuery] = createSignal<ListQuery>(() => props.query);
 	const [now, setNow] = createSignal(() => props.now);
+	/** The filter toolbar starts open only when the URL already filters. */
+	const [toolbarOpen, setToolbarOpen] = createSignal(
+		() => isNarrowed(props.query) || props.query.sort !== 'updated',
+	);
+	/** Filters that would be hidden behind a closed toolbar. */
+	const customized = () => isNarrowed(query()) || query().sort !== 'updated';
+	let searchInput: HTMLInputElement | undefined;
+	function toggleToolbar() {
+		const open = !toolbarOpen();
+		setToolbarOpen(open);
+		if (open) queueMicrotask(() => searchInput?.focus());
+	}
 
 	/** The sessions in the sidebar view, before any filter. */
 	const inScope = createMemo(() =>
@@ -176,11 +188,35 @@ export function SessionList(props: {
 						Archived
 					</FilterButton>
 				</fieldset>
+				<button
+					type="button"
+					class="toolbar-toggle"
+					aria-expanded={toolbarOpen() ? 'true' : 'false'}
+					aria-controls="session-filters"
+					aria-label={
+						customized()
+							? 'Search and filters (some applied)'
+							: 'Search and filters'
+					}
+					title="Search and filters"
+					onClick={toggleToolbar}
+				>
+					<FilterIcon size={14} />
+					<Show when={customized() && !toolbarOpen()}>
+						<span class="toggle-dot" aria-hidden="true" />
+					</Show>
+				</button>
 			</header>
-			<search class="toolbar" aria-label="Filter sessions">
+			<search
+				id="session-filters"
+				class="toolbar"
+				aria-label="Filter sessions"
+				hidden={!toolbarOpen()}
+			>
 				<label class="search-box">
 					<SearchIcon size={14} />
 					<input
+						ref={searchInput}
 						type="search"
 						placeholder="Search"
 						aria-label="Search sessions"

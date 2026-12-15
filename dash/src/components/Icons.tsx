@@ -120,6 +120,14 @@ export function IssueIcon(props: IconProps) {
 	);
 }
 
+export function FilterIcon(props: IconProps) {
+	return (
+		<Svg {...props}>
+			<path d="M2.5 4h11M4.75 8h6.5M7 12h2" />
+		</Svg>
+	);
+}
+
 export function SearchIcon(props: IconProps) {
 	return (
 		<Svg {...props}>
