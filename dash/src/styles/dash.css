@@ -395,15 +395,15 @@ pre {
 	color: var(--accent);
 }
 
-/* Like GitHub's pull requests: green while open, purple once done. */
+/* Green only once verified: ready to go. Pending still needs a check. */
 .triage-fix_pending {
-	background: #e9f7ed;
-	color: #1b7a33;
+	background: #f4ecfd;
+	color: #7a35c8;
 }
 
 .triage-fix_verified {
-	background: #f4ecfd;
-	color: #7a35c8;
+	background: #e9f7ed;
+	color: #1b7a33;
 }
 
 .triage-unable_to_reproduce,
