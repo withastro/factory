@@ -1,6 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { DiscordThread, SessionTarget } from './contracts.ts';
-import type { SessionStatus, SessionSummary } from './dash-contracts.ts';
+import {
+	type SessionStatus,
+	type SessionSummary,
+	sessionKind,
+} from './dash-contracts.ts';
 
 /**
  * The list of agent sessions, for the dash. One instance (`global`) holds a
@@ -39,6 +43,9 @@ export class SessionIndex extends DurableObject {
 			.map((column) => column.name);
 		if (!columns.includes('archived_at')) {
 			this.sql.exec('ALTER TABLE sessions ADD COLUMN archived_at TEXT');
+		}
+		if (!columns.includes('assignees')) {
+			this.sql.exec('ALTER TABLE sessions ADD COLUMN assignees TEXT');
 		}
 	}
 
@@ -118,6 +125,15 @@ export class SessionIndex extends DurableObject {
 		return (await this.getSession(id)) !== null;
 	}
 
+	/** The subject's current GitHub assignees, as logins. */
+	async setAssignees(id: string, assignees: readonly string[]): Promise<void> {
+		this.sql.exec(
+			'UPDATE sessions SET assignees = ? WHERE id = ?',
+			JSON.stringify([...new Set(assignees)]),
+			id,
+		);
+	}
+
 	async getSession(id: string): Promise<SessionSummary | null> {
 		const rows = this.sql
 			.exec('SELECT * FROM sessions WHERE id = ?', id)
@@ -161,6 +177,8 @@ function toSummary(row: Record<string, SqlStorageValue>): SessionSummary {
 	return {
 		id: text(row.id),
 		category: text(row.category),
+		kind: sessionKind(text(row.category)),
+		assignees: parseAssignees(row.assignees),
 		lastCategory: text(row.last_category),
 		repository: text(row.repository),
 		subject: text(row.subject),
@@ -174,6 +192,18 @@ function toSummary(row: Record<string, SqlStorageValue>): SessionSummary {
 		createdAt: text(row.created_at),
 		updatedAt: text(row.updated_at),
 	};
+}
+
+function parseAssignees(value: SqlStorageValue): string[] {
+	if (typeof value !== 'string') return [];
+	try {
+		const parsed: unknown = JSON.parse(value);
+		return Array.isArray(parsed)
+			? parsed.filter((login): login is string => typeof login === 'string')
+			: [];
+	} catch {
+		return [];
+	}
 }
 
 /** The single index instance's name. */

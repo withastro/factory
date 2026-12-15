@@ -4,11 +4,12 @@ import {
 	BASE,
 	type DisplayStatus,
 	displayStatus,
+	githubAvatarUrl,
 	relativeTime,
-	sessionPath,
 	statusLabel,
 	subjectKey,
 } from '../lib/format.ts';
+import { inView, sessionHref, VIEWS, type ViewId } from '../lib/views.ts';
 import { Inbox, StatusIcon } from './Icons.tsx';
 
 /** `all` is everything that isn't archived. */
@@ -24,9 +25,16 @@ const GROUPS: DisplayStatus[] = ['running', 'failed', 'idle'];
 export function SessionList(props: {
 	sessions: SessionSummary[];
 	selectedId: string | null;
+	/** The sidebar view: which sessions this list shows. */
+	view: ViewId;
+	/** The signed-in maintainer's GitHub login, for "Assigned to me". */
+	login: string | null;
 	now: number;
 }) {
-	const [sessions, setSessions] = createSignal(() => props.sessions);
+	const [all, setSessions] = createSignal(() => props.sessions);
+	const sessions = createMemo(() =>
+		all().filter((session) => inView(props.view, session, props.login)),
+	);
 	const [filter, setFilter] = createSignal<Filter>('all');
 	const [now, setNow] = createSignal(() => props.now);
 
@@ -66,7 +74,7 @@ export function SessionList(props: {
 	return (
 		<>
 			<header class="pane-header">
-				<span class="pane-title">Sessions</span>
+				<span class="pane-title">{VIEWS[props.view].heading}</span>
 				<fieldset class="filters" aria-label="Filter sessions">
 					<FilterButton value="all" current={filter()} onSelect={setFilter}>
 						All
@@ -95,7 +103,7 @@ export function SessionList(props: {
 								<Inbox size={28} />
 							</span>
 							{sessions().length === 0
-								? 'Sessions appear here when Factory handles an event.'
+								? VIEWS[props.view].empty
 								: filter() === 'all'
 									? 'Nothing needs attention. Everything is archived.'
 									: 'No sessions match this filter.'}
@@ -114,7 +122,7 @@ export function SessionList(props: {
 									{(session) => (
 										<a
 											class="row"
-											href={sessionPath(session().id)}
+											href={sessionHref(session().id, props.view)}
 											aria-current={
 												session().id === props.selectedId ? 'page' : undefined
 											}
@@ -128,6 +136,24 @@ export function SessionList(props: {
 												<span class="key">{subjectKey(session().subject)}</span>
 												<span class="dim">·</span>
 												<span>{session().repository}</span>
+												<Show when={session().assignees.length > 0}>
+													<span class="row-assignees">
+														<For each={session().assignees.slice(0, 3)}>
+															{(login) => (
+																<img
+																	class="avatar"
+																	src={
+																		githubAvatarUrl(`@${login}`) ?? undefined
+																	}
+																	alt={`@${login}`}
+																	title={`Assigned to @${login}`}
+																	width="16"
+																	height="16"
+																/>
+															)}
+														</For>
+													</span>
+												</Show>
 											</span>
 										</a>
 									)}

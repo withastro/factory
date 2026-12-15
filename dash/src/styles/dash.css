@@ -227,12 +227,18 @@ pre {
 
 .pane-title {
 	font-weight: 510;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 0;
+	flex: 0 1 auto;
 }
 
 /* ---------- Session list ---------- */
 
 .filters {
 	display: flex;
+	flex: none;
 	gap: 2px;
 	margin: 0 0 0 auto;
 	padding: 0;
@@ -334,6 +340,13 @@ pre {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.row-meta > .row-assignees {
+	margin-left: auto;
+	display: flex;
+	flex: none;
+	overflow: visible;
 }
 
 .key {
@@ -1038,4 +1051,15 @@ kbd {
 	.column {
 		padding: 24px 20px 0;
 	}
+}
+
+/* Assignee avatars on list rows; after .avatar so they win. */
+.row-assignees .avatar {
+	width: 16px;
+	height: 16px;
+	box-shadow: 0 0 0 1.5px var(--bg);
+}
+
+.row-assignees .avatar + .avatar {
+	margin-left: -4px;
 }

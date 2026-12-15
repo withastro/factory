@@ -111,6 +111,15 @@ export function Shield(props: IconProps) {
 	);
 }
 
+export function IssueIcon(props: IconProps) {
+	return (
+		<Svg {...props}>
+			<circle cx="8" cy="8" r="6.25" />
+			<circle cx="8" cy="8" r="1.25" fill="currentColor" />
+		</Svg>
+	);
+}
+
 export function Reply(props: IconProps) {
 	return (
 		<Svg {...props}>

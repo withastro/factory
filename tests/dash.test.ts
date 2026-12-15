@@ -32,18 +32,27 @@ import {
 	hasUnsettledWork,
 	trimMessages,
 } from '../dash/src/lib/timeline.ts';
+import {
+	inView,
+	sessionHref,
+	viewCounts,
+	viewFromParam,
+} from '../dash/src/lib/views.ts';
 import { renderEventPrompt } from '../src/agent/categories.ts';
 import { conversationRead } from '../src/agent/conversation-proxy.ts';
 import type {
 	SessionDetail,
 	SessionSummary,
 } from '../src/agent/dash-contracts.ts';
+import { sessionKind } from '../src/agent/dash-contracts.ts';
 
 const now = Date.parse('2026-12-14T12:00:00Z');
 
 const session: SessionSummary = {
 	id: 'advisory:456:GHSA-ff38-p3qj-4pmf',
 	category: 'security_advisory',
+	kind: 'advisory',
+	assignees: [],
 	lastCategory: 'security_advisory',
 	repository: 'withastro/astro',
 	subject: 'advisory GHSA-ff38-p3qj-4pmf',
@@ -541,5 +550,68 @@ describe('dash session status', () => {
 				true,
 			),
 		).toBe('running');
+	});
+});
+
+describe('dash views', () => {
+	const advisory = {
+		kind: 'advisory' as const,
+		assignees: [],
+		archivedAt: null,
+	};
+	const mine = {
+		kind: 'issue' as const,
+		assignees: ['MatthewP', 'ematipico'],
+		archivedAt: null,
+	};
+	const theirs = {
+		kind: 'issue' as const,
+		assignees: ['HiDeoo'],
+		archivedAt: null,
+	};
+	const archived = {
+		kind: 'issue' as const,
+		assignees: ['matthewp'],
+		archivedAt: '2026-12-15T00:00:00Z',
+	};
+
+	it('filters by kind and by assignee, case-insensitively', () => {
+		expect(inView('advisories', advisory, 'matthewp')).toBe(true);
+		expect(inView('issues', advisory, 'matthewp')).toBe(false);
+		expect(inView('mine', mine, 'matthewp')).toBe(true);
+		expect(inView('mine', theirs, 'matthewp')).toBe(false);
+		expect(inView('mine', mine, null)).toBe(false);
+		expect(inView('all', theirs, null)).toBe(true);
+	});
+
+	it('counts sessions per view, leaving out archived ones', () => {
+		expect(viewCounts([advisory, mine, theirs, archived], 'matthewp')).toEqual({
+			all: 3,
+			mine: 1,
+			advisories: 1,
+			issues: 2,
+		});
+	});
+
+	it('only accepts known views', () => {
+		expect(viewFromParam('issues')).toBe('issues');
+		expect(viewFromParam('s')).toBe('all');
+		expect(viewFromParam(null)).toBe('all');
+	});
+
+	it('links sessions back to the view they were opened from', () => {
+		expect(sessionHref('issue:withastro/astro#1', 'mine')).toBe(
+			'/dash/s/issue%3Awithastro%2Fastro%231?view=mine',
+		);
+		expect(sessionHref('a', 'all')).toBe('/dash/s/a');
+	});
+});
+
+describe('session kinds', () => {
+	it('derives the kind from the starting category', () => {
+		expect(sessionKind('security_advisory')).toBe('advisory');
+		expect(sessionKind('issue')).toBe('issue');
+		expect(sessionKind('issue_comment')).toBe('issue');
+		expect(sessionKind('dash_message')).toBe('other');
 	});
 });

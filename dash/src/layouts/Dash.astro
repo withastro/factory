@@ -1,15 +1,20 @@
 ---
 import '@fontsource-variable/inter';
 import '../styles/dash.css';
+import type { SessionSummary } from '../../../src/agent/dash-contracts.ts';
 import { BASE, githubAvatarUrl, initials } from '../lib/format.ts';
 import { displayName } from '../lib/identity.ts';
+import { VIEWS, type ViewId, viewCounts } from '../lib/views.ts';
 
 interface Props {
 	title: string;
-	sessionCount: number;
+	sessions: SessionSummary[];
+	view: ViewId;
 }
 
-const { title, sessionCount } = Astro.props;
+const { title, sessions, view } = Astro.props;
+const counts = viewCounts(sessions, Astro.locals.githubLogin);
+const current = (id: ViewId) => (id === view ? 'page' : undefined);
 const identity = displayName(Astro.locals.identity, Astro.locals.githubLogin);
 const avatar = githubAvatarUrl(identity);
 ---
@@ -32,10 +37,26 @@ const avatar = githubAvatarUrl(identity);
 					</span>
 					Factory
 				</a>
-				<a class="nav-item" href={BASE} aria-current="page">
+				<a class="nav-item" href={VIEWS.all.path} aria-current={current('all')}>
 					<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.25 3.6 3.4a1 1 0 0 1 1-.65h6.8a1 1 0 0 1 1 .65L14 9.25V12a1.25 1.25 0 0 1-1.25 1.25H3.25A1.25 1.25 0 0 1 2 12z"></path><path d="M2 9.25h3.25l.75 1.5h4l.75-1.5H14"></path></svg>
-					Sessions
-					<span class="count">{sessionCount}</span>
+					{VIEWS.all.label}
+					<span class="count">{counts.all}</span>
+				</a>
+				<a class="nav-item" href={VIEWS.mine.path} aria-current={current('mine')}>
+					<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"></circle><circle cx="8" cy="6.5" r="2"></circle><path d="M4.25 12.5c.9-1.5 2.2-2.25 3.75-2.25s2.85.75 3.75 2.25"></path></svg>
+					{VIEWS.mine.label}
+					<span class="count">{counts.mine || ''}</span>
+				</a>
+				<div class="nav-section">Kinds</div>
+				<a class="nav-item" href={VIEWS.advisories.path} aria-current={current('advisories')}>
+					<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.75 2.75 3.5v4c0 3.1 2.2 5.4 5.25 6.75 3.05-1.35 5.25-3.65 5.25-6.75v-4z"></path></svg>
+					{VIEWS.advisories.label}
+					<span class="count">{counts.advisories || ''}</span>
+				</a>
+				<a class="nav-item" href={VIEWS.issues.path} aria-current={current('issues')}>
+					<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.25"></circle><circle cx="8" cy="8" r="1.25" fill="currentColor"></circle></svg>
+					{VIEWS.issues.label}
+					<span class="count">{counts.issues || ''}</span>
 				</a>
 				<div class="nav-section">Agents</div>
 				<span class="nav-item">
