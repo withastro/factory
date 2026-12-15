@@ -218,6 +218,14 @@ export interface CheckLogFile {
 	path: string;
 }
 
+/** A configured build command that failed on the checked-out branch. */
+export interface WorkspaceBuildFailure {
+	command: string;
+	label: string;
+	exitCode: number;
+	path: string;
+}
+
 /**
  * Render this round's feedback as the signal body the agent receives. All of
  * it is untrusted data from the agent's point of view: the system prompt says
@@ -229,6 +237,8 @@ export function formatAuthorFeedback(
 	round: number,
 	maxRounds: number,
 	logFiles: readonly CheckLogFile[],
+	/** Set when the branch didn't build in the sandbox before the round. */
+	workspaceBuild: WorkspaceBuildFailure | null = null,
 ): string {
 	const sections: string[] = [
 		`Feedback round ${round} of at most ${maxRounds}. The branch \`${snapshot.headRef}\` is checked out fresh (last seen at ${snapshot.headSha}).`,
@@ -287,6 +297,13 @@ export function formatAuthorFeedback(
 					.join('\n'),
 			);
 		}
+	}
+
+	if (workspaceBuild) {
+		sections.push(
+			'## The branch does not build',
+			`Before this round started, \`${workspaceBuild.command}\` (${workspaceBuild.label}) failed in your checkout with exit code ${workspaceBuild.exitCode}, so some packages may not be built. Its output tail is in \`${workspaceBuild.path}\`. Making the build pass is part of this round, even if no check or reviewer mentions it.`,
+		);
 	}
 
 	sections.push(

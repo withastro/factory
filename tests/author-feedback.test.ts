@@ -424,6 +424,28 @@ describe('author feedback selection', () => {
 		expect(message).toContain('/author/checks/1.log');
 		expect(message).toContain('round 2 of at most 5');
 	});
+
+	it('tells the agent when the branch does not build', () => {
+		const work = {
+			comments: [],
+			threads: [],
+			failingChecks: [],
+			changeRequests: [],
+			hasNewActivity: true,
+		};
+		const message = formatAuthorFeedback(snapshot(), work, 2, 5, [], {
+			command: 'pnpm build',
+			label: 'build',
+			exitCode: 2,
+			path: '/author/checks/workspace-build.log',
+		});
+		expect(message).toContain('## The branch does not build');
+		expect(message).toContain('`pnpm build`');
+		expect(message).toContain('/author/checks/workspace-build.log');
+		expect(formatAuthorFeedback(snapshot(), work, 2, 5, [])).not.toContain(
+			'does not build',
+		);
+	});
 });
 
 describe('author ownership state', () => {

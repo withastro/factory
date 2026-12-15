@@ -35,6 +35,7 @@ import {
 	getTriageSandbox,
 	runCheckoutCommands,
 	setupTriageWorkspace,
+	tryCheckoutCommands,
 	workspaceHasChanges,
 } from '../triage/sandbox.ts';
 import {
@@ -73,6 +74,7 @@ import {
 	parseAuthorState,
 	reviewersToRequest,
 	selectAuthorWork,
+	type WorkspaceBuildFailure,
 } from './feedback.ts';
 import {
 	deleteStatusComment,
@@ -97,6 +99,7 @@ const MAX_WORK_BYTES = 700 * 1_024;
 
 /** Check logs live outside the checkout so they can never be committed. */
 const CHECK_LOG_DIR = '/author/checks';
+const WORKSPACE_BUILD_LOG = `${CHECK_LOG_DIR}/workspace-build.log`;
 
 interface ReadyRound {
 	kind: 'ready';
@@ -435,8 +438,12 @@ export class AuthorWorkflow extends WorkflowEntrypoint<
 				},
 			);
 		}
+		// A branch that doesn't build is something to fix, not a reason to
+		// give up: the round carries on and the agent gets the output. Only
+		// sandbox errors throw (and retry).
+		let workspaceBuild: WorkspaceBuildFailure | null = null;
 		if (round.buildCommand.length > 0) {
-			await step.do(
+			workspaceBuild = await step.do(
 				'build workspace',
 				{
 					retries: { limit: 1, delay: '1 minute', backoff: 'constant' },
@@ -455,12 +462,21 @@ export class AuthorWorkflow extends WorkflowEntrypoint<
 							INSTALL_TIMEOUT_SECONDS,
 						);
 					}
-					await runCheckoutCommands(
+					const build = await tryCheckoutCommands(
 						sandbox(),
 						'build',
 						round.buildCommand,
 						BUILD_TIMEOUT_SECONDS,
 					);
+					if (build.ok) return null;
+					await sandbox().mkdir(CHECK_LOG_DIR, { recursive: true });
+					await sandbox().writeFile(WORKSPACE_BUILD_LOG, build.output);
+					return {
+						command: build.command,
+						label: build.label,
+						exitCode: build.exitCode,
+						path: WORKSPACE_BUILD_LOG,
+					};
 				},
 			);
 		}
@@ -519,6 +535,7 @@ export class AuthorWorkflow extends WorkflowEntrypoint<
 						roundNumber,
 						author.maxRounds,
 						logFiles,
+						workspaceBuild,
 					),
 					attributes: {
 						deliveryId: params.deliveryId,
