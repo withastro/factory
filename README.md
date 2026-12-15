@@ -257,8 +257,10 @@ other capability works exactly as before.
   issues).
 - **Advisory tools** run in Worker code and are bound to the session's advisory:
   `get_advisory`, `list_repository_advisories`, `list_advisory_comments`,
-  `comment_on_advisory`, `close_advisory`, `reopen_advisory`, `report_triage`,
-  `notify_maintainers`, and `prepare_workspace`. The sandbox is attached only
+  `comment_on_advisory`, `close_advisory`, `reopen_advisory`,
+  `update_advisory` (edits the title, description, severity, CWEs, packages,
+  and credits while the advisory is in triage or draft, when a maintainer
+  asks), `report_triage`, `notify_maintainers`, and `prepare_workspace`. The sandbox is attached only
   after `prepare_workspace`, holds no credentials (same clone model as triage),
   and is torn down when the agent finishes each event.
 - **Pull requests** (`open_pull_request`): when a maintainer asks for a fix

@@ -1,6 +1,11 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
-import { newHumanComments, toAdvisoryComment } from '../src/advisory/github.ts';
+import {
+	advisoryEditBody,
+	advisoryEditSchema,
+	newHumanComments,
+	toAdvisoryComment,
+} from '../src/advisory/github.ts';
 import {
 	MAX_WATCH_FAILURES,
 	planWatchStep,
@@ -336,5 +341,58 @@ describe('skill definitions', () => {
 		expect(
 			stripFrontmatter('---\nname: x\ndescription: y\n---\n\n# Body\n'),
 		).toBe('# Body');
+	});
+});
+
+describe('advisory edits', () => {
+	const parse = (input: unknown) => v.safeParse(advisoryEditSchema, input);
+
+	it('maps an edit to GitHub fields, leaving omitted ones out', () => {
+		const edit = v.parse(advisoryEditSchema, {
+			summary: '  Authorization bypass in middleware  ',
+			cvssVector: 'CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N',
+			cweIds: ['CWE-180', 'CWE-863'],
+			packages: [
+				{
+					ecosystem: 'npm',
+					name: 'astro',
+					vulnerableVersions: '>= 5.0.6, <= 7.5.1',
+					patchedVersions: '7.5.2',
+				},
+			],
+			credits: [{ login: '@Tibic4', type: 'reporter' }],
+		});
+		expect(advisoryEditBody(edit)).toEqual({
+			summary: 'Authorization bypass in middleware',
+			cvss_vector_string: 'CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N',
+			cwe_ids: ['CWE-180', 'CWE-863'],
+			vulnerabilities: [
+				{
+					package: { ecosystem: 'npm', name: 'astro' },
+					vulnerable_version_range: '>= 5.0.6, <= 7.5.1',
+					patched_versions: '7.5.2',
+				},
+			],
+			credits: [{ login: 'Tibic4', type: 'reporter' }],
+		});
+		expect(
+			advisoryEditBody(v.parse(advisoryEditSchema, { severity: 'low' })),
+		).toEqual({ severity: 'low' });
+	});
+
+	it('rejects empty, contradictory, and malformed edits', () => {
+		expect(parse({}).success).toBe(false);
+		expect(
+			parse({
+				severity: 'high',
+				cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',
+			}).success,
+		).toBe(false);
+		expect(parse({ cvssVector: 'AV:N/AC:L' }).success).toBe(false);
+		expect(parse({ cweIds: ['863'] }).success).toBe(false);
+		expect(parse({ packages: [] }).success).toBe(false);
+		expect(parse({ credits: [{ login: 'a', type: 'hero' }] }).success).toBe(
+			false,
+		);
 	});
 });
