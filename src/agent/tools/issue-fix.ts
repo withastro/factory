@@ -270,4 +270,42 @@ export function useIssueFixTools(
 			return { output: { ...pull, created: true } };
 		},
 	});
+
+	useTool({
+		name: 'close_pull_request',
+		description: `Close the fix's pull request (from \`${branch}\`) without merging, after commenting on it why. Only when a maintainer asks, or the fix turned out wrong or was superseded. The branch stays, so a new fix can be pushed and a new pull request opened later. Acts only on this issue's own fix pull request.`,
+		input: v.object({
+			comment: v.pipe(
+				v.string(),
+				v.trim(),
+				v.minLength(1),
+				v.maxLength(10_000),
+			),
+		}),
+		async run({ data }) {
+			const client = await issue.github();
+			const open = await findOpenPullRequest(client, owner, repo, branch);
+			if (!open) {
+				return {
+					output: {
+						closed: false,
+						reason: `No open pull request from ${branch}.`,
+					},
+				};
+			}
+			await client.rest.issues.createComment({
+				owner,
+				repo,
+				issue_number: open.number,
+				body: data.comment,
+			});
+			await client.rest.pulls.update({
+				owner,
+				repo,
+				pull_number: open.number,
+				state: 'closed',
+			});
+			return { output: { closed: true, number: open.number, url: open.url } };
+		},
+	});
 }

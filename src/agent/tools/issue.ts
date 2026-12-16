@@ -349,7 +349,7 @@ export function useIssueTools(
 			);
 			if (open) {
 				throw new Error(
-					`#${issueNumber} has an open fix pull request (${open.url}); merging it closes the issue. Leave it open.`,
+					`#${issueNumber} has an open fix pull request (${open.url}); merging it closes the issue. Leave it open, or close the pull request first (close_pull_request) if the fix is no longer wanted.`,
 				);
 			}
 			await client.rest.issues.update({
