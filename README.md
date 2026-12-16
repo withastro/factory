@@ -334,7 +334,8 @@ What stays in code, because it isn't a judgment:
   through the model, and `fix_pending` can only be set once a preview of the
   current branch exists. `open_pull_request` opens the PR from the fix branch,
   makes sure it closes the issue, labels it `fix verified`, and hands it to
-  the author and reviewer personas. `close_pull_request` closes that PR
+  the author and reviewer personas. `update_pull_request` edits its title or
+  body (still closing the issue), and `close_pull_request` closes that PR
   (only that one) unmerged, with a comment, when a maintainer asks or the fix
   is wrong or superseded; the branch stays.
 - **The fix policy**, from configuration, given to the agent by `get_issue`:
