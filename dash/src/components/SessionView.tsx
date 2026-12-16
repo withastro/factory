@@ -90,10 +90,11 @@ export function SessionView(props: SessionViewProps) {
 		}
 	}
 
-	// Chat-style scrolling: follow new activity while the reader is at the
-	// bottom (or just sent something); leave them be if they scrolled up.
+	// Chat-style scrolling: open at the latest activity, follow new activity
+	// while the reader is at the bottom (or just sent something), and leave
+	// them be if they scrolled up.
 	let scroller: HTMLDivElement | undefined;
-	let stick = false;
+	let stick = true;
 	const nearBottom = () =>
 		!!scroller &&
 		scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160;
@@ -118,6 +119,7 @@ export function SessionView(props: SessionViewProps) {
 	}
 
 	onSettled(() => {
+		toBottom();
 		const client = createFlueClient({ url: conversationUrl(props.session.id) });
 		const observation = client.observe({ live: 'sse' });
 		let settled = -1;
