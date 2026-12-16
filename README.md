@@ -334,7 +334,9 @@ What stays in code, because it isn't a judgment:
   through the model, and `fix_pending` can only be set once a preview of the
   current branch exists. `open_pull_request` opens the PR from the fix branch,
   makes sure it closes the issue, labels it `fix verified`, and hands it to
-  the author and reviewer personas.
+  the author and reviewer personas. `close_pull_request` closes that PR
+  (only that one) unmerged, with a comment, when a maintainer asks or the fix
+  is wrong or superseded; the branch stays.
 - **The fix policy**, from configuration, given to the agent by `get_issue`:
   `autoPrOnFix` opens the PR as soon as the fix passes its test; otherwise a
   configured preview release goes to the reporter first (`fix pending`), and
@@ -394,6 +396,18 @@ or Failed. Archiving sits beside that status: a maintainer can archive a
 session from the dash, closing the advisory (`close_advisory`) archives it
 automatically, reopening un-archives it, and any new event on an archived
 session un-archives it, so nothing that needs attention stays hidden.
+
+The list can be filtered (assignee, repository, triage status, CI status,
+advisory verdict, text) and sorted, with the filters in the URL. Issue
+sessions carry their triage status (from the issue's labels) and the pull
+request that fixes the issue: Factory's `factory/fix-<n>` branch, or any pull
+request whose body closes it (`pull_request` webhooks link it). CI is the
+roll-up of the latest check runs and commit statuses on the pull request's
+head commit: running as soon as it opens or gets new commits, failing once
+any check fails, passing once all finish without failing. It's recomputed on
+`check_run` and `check_suite` webhooks for that commit, in the background
+after the webhook responds. Filtering to Fix verified and CI passing shows
+what's ready to merge.
 
 Maintainers show up by GitHub login and avatar. Access's JWT only carries
 an email, so the dash asks Access's `get-identity` endpoint (with the

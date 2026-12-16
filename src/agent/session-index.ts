@@ -5,6 +5,7 @@ import {
 	type SessionSummary,
 	sessionKind,
 } from './dash-contracts.ts';
+import type { CiStatus, LinkedPullRequest } from './pull-request-ci.ts';
 
 /**
  * The list of agent sessions, for the dash. One instance (`global`) holds a
@@ -53,6 +54,15 @@ export class SessionIndex extends DurableObject {
 		// NULL: never read; '': read, and the issue has no status label.
 		if (!columns.includes('triage_status')) {
 			this.sql.exec('ALTER TABLE sessions ADD COLUMN triage_status TEXT');
+		}
+		// pull_request: NULL never looked up; '' looked up, none found.
+		if (!columns.includes('pull_request')) {
+			this.sql.exec('ALTER TABLE sessions ADD COLUMN pull_request TEXT');
+			this.sql.exec('ALTER TABLE sessions ADD COLUMN pr_head_sha TEXT');
+			this.sql.exec('ALTER TABLE sessions ADD COLUMN ci_status TEXT');
+			this.sql.exec(
+				'CREATE INDEX IF NOT EXISTS sessions_pr_head ON sessions (repository, pr_head_sha)',
+			);
 		}
 	}
 
@@ -163,6 +173,101 @@ export class SessionIndex extends DurableObject {
 		return (await this.getSession(id)) !== null;
 	}
 
+	/**
+	 * Link the pull request fixing the session's issue, at its head commit.
+	 * `ciStatus` undefined keeps the current one (null clears it). An open
+	 * pull request isn't replaced by a different one that's closed. Returns
+	 * whether the session exists.
+	 */
+	async linkPullRequest(
+		id: string,
+		pullRequest: LinkedPullRequest,
+		headSha: string,
+		ciStatus?: CiStatus | null,
+	): Promise<boolean> {
+		const current = await this.getSession(id);
+		if (!current) return false;
+		const existing = current.pullRequest;
+		if (
+			existing &&
+			existing.number !== pullRequest.number &&
+			existing.state === 'open' &&
+			pullRequest.state !== 'open'
+		) {
+			return true;
+		}
+		const sameHead =
+			existing?.number === pullRequest.number &&
+			this.sql
+				.exec('SELECT pr_head_sha FROM sessions WHERE id = ?', id)
+				.toArray()[0]?.pr_head_sha === headSha;
+		const ci =
+			ciStatus !== undefined ? ciStatus : sameHead ? current.ciStatus : null;
+		this.sql.exec(
+			'UPDATE sessions SET pull_request = ?, pr_head_sha = ?, ci_status = ? WHERE id = ?',
+			JSON.stringify(pullRequest),
+			headSha,
+			ci,
+			id,
+		);
+		return true;
+	}
+
+	/** Record that the session's issue has no pull request (yet). */
+	async markNoPullRequest(id: string): Promise<void> {
+		this.sql.exec(
+			"UPDATE sessions SET pull_request = '' WHERE id = ? AND pull_request IS NULL",
+			id,
+		);
+	}
+
+	/** Sessions whose linked pull request is at this head commit. */
+	async sessionsAtHead(
+		repository: string,
+		headSha: string,
+	): Promise<Array<{ id: string; ciStatus: CiStatus | null }>> {
+		return this.sql
+			.exec(
+				'SELECT id, ci_status FROM sessions WHERE repository = ? AND pr_head_sha = ?',
+				repository,
+				headSha,
+			)
+			.toArray()
+			.map((row) => ({
+				id: String(row.id),
+				ciStatus: parseCiStatus(row.ci_status),
+			}));
+	}
+
+	/** The CI status at a head commit; ignored once the head has moved on. */
+	async setCiStatus(
+		id: string,
+		headSha: string,
+		ciStatus: CiStatus | null,
+	): Promise<void> {
+		this.sql.exec(
+			'UPDATE sessions SET ci_status = ? WHERE id = ? AND pr_head_sha = ?',
+			ciStatus,
+			id,
+			headSha,
+		);
+	}
+
+	/** Issue sessions never checked for a pull request, for a backfill. */
+	async sessionsWithoutPullRequest(limit = 50): Promise<SessionTarget[]> {
+		return this.sql
+			.exec(
+				`SELECT target FROM sessions WHERE pull_request IS NULL AND id LIKE 'issue:%' ORDER BY updated_at DESC LIMIT ?`,
+				limit,
+			)
+			.toArray()
+			.flatMap((row) =>
+				typeof row.target === 'string'
+					? [JSON.parse(row.target) as SessionTarget]
+					: [],
+			);
+	}
+
 	/** Issue sessions whose triage status was never read, for a backfill. */
 	async sessionsWithoutTriageStatus(limit = 50): Promise<SessionTarget[]> {
 		return this.sql
@@ -228,6 +333,8 @@ function toSummary(row: Record<string, SqlStorageValue>): SessionSummary {
 			typeof row.triage_status === 'string' && row.triage_status
 				? row.triage_status
 				: null,
+		pullRequest: parsePullRequest(row.pull_request),
+		ciStatus: parseCiStatus(row.ci_status),
 		lastCategory: text(row.last_category),
 		repository: text(row.repository),
 		subject: text(row.subject),
@@ -241,6 +348,28 @@ function toSummary(row: Record<string, SqlStorageValue>): SessionSummary {
 		createdAt: text(row.created_at),
 		updatedAt: text(row.updated_at),
 	};
+}
+
+function parseCiStatus(value: SqlStorageValue): CiStatus | null {
+	return value === 'pending' || value === 'passing' || value === 'failed'
+		? value
+		: null;
+}
+
+function parsePullRequest(value: SqlStorageValue): LinkedPullRequest | null {
+	if (typeof value !== 'string' || !value) return null;
+	try {
+		const parsed = JSON.parse(value) as Partial<LinkedPullRequest>;
+		return typeof parsed.number === 'number' &&
+			typeof parsed.url === 'string' &&
+			(parsed.state === 'open' ||
+				parsed.state === 'merged' ||
+				parsed.state === 'closed')
+			? { number: parsed.number, url: parsed.url, state: parsed.state }
+			: null;
+	} catch {
+		return null;
+	}
 }
 
 function parseAssignees(value: SqlStorageValue): string[] {
