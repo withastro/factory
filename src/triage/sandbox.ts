@@ -179,6 +179,12 @@ export async function setupTriageWorkspace(
 	await sandbox.writeFile(`${REPO_DIR}/.git/info/exclude`, `${excludes}\n`);
 
 	for (const skill of seeded) await mountTriageSkill(sandbox, skill);
+
+	// Last: only a checkout that got this far counts as ready.
+	await sandbox.writeFile(
+		WORKSPACE_READY_MARKER,
+		`${new Date().toISOString()}\n`,
+	);
 }
 
 export async function mountTriageSkill(
@@ -190,7 +196,18 @@ export async function mountTriageSkill(
 	}
 }
 
-/** Recreate the ephemeral checkout when the container was replaced between steps. */
+/**
+ * Written as the last step of `setupTriageWorkspace`, inside `.git` so it's
+ * never tracked. A `.git` directory alone doesn't mean the checkout is
+ * usable: a clone that timed out after fetching ("Clone succeeded, but
+ * checkout failed") leaves `.git` and almost no files.
+ */
+export const WORKSPACE_READY_MARKER = `${REPO_DIR}/.git/factory-workspace-ready`;
+
+/**
+ * Recreate the ephemeral checkout when the container was replaced between
+ * steps, or when an earlier setup didn't finish.
+ */
 export async function ensureTriageWorkspace(
 	sandbox: Pick<TriageSandbox, 'exec'>,
 	setup: () => Promise<void>,
@@ -198,7 +215,7 @@ export async function ensureTriageWorkspace(
 	const checkout = await exec(
 		sandbox,
 		'check workspace',
-		`test -d ${REPO_DIR}/.git`,
+		`test -f ${WORKSPACE_READY_MARKER}`,
 		30,
 	);
 	if (checkout.success) return false;

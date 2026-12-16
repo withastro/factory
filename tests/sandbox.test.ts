@@ -11,7 +11,9 @@ vi.mock('@flue/runtime/cloudflare', () => ({
 
 import {
 	ensureTriageWorkspace,
+	setupTriageWorkspace,
 	triageAgentSandbox,
+	WORKSPACE_READY_MARKER,
 } from '../src/triage/sandbox.ts';
 import {
 	AGENT_COMMAND_MAX_TIMEOUT_SECONDS,
@@ -91,9 +93,57 @@ describe('triage sandbox helpers', () => {
 
 		expect(await ensureTriageWorkspace({ exec }, setup)).toBe(false);
 		expect(exec).toHaveBeenCalledWith(
-			expect.stringContaining('test -d /repo/.git'),
+			expect.stringContaining('test -f /repo/.git/factory-workspace-ready'),
 		);
 		expect(setup).not.toHaveBeenCalled();
+	});
+
+	it('marks the checkout ready only after every setup step', async () => {
+		const calls: string[] = [];
+		const sandbox = {
+			exec: vi.fn(async (command: string) => {
+				calls.push(`exec ${command}`);
+				return { exitCode: 0, stdout: '', stderr: '' };
+			}),
+			writeFile: vi.fn(async (path: string) => {
+				calls.push(`write ${path}`);
+			}),
+		};
+		await setupTriageWorkspace(
+			sandbox as unknown as Parameters<typeof setupTriageWorkspace>[0],
+			{
+				owner: 'withastro',
+				repo: 'astro',
+				defaultBranch: 'main',
+				fixBranch: 'factory/fix-1',
+				skills: [
+					{
+						name: 'triage',
+						directory: '.agents/skills/triage',
+						files: { 'SKILL.md': 'x' },
+					},
+				],
+			},
+		);
+		expect(calls.at(-1)).toBe(`write ${WORKSPACE_READY_MARKER}`);
+		expect(
+			calls.filter((call) => call.includes(WORKSPACE_READY_MARKER)),
+		).toHaveLength(1);
+		expect(calls[0]).toContain('rm -rf /repo');
+	});
+
+	it('recreates a half-finished checkout', async () => {
+		// A clone that timed out mid-checkout leaves /repo/.git but no marker:
+		// the check must not take it as ready.
+		const exec = vi.fn().mockImplementation(async (command: string) => ({
+			exitCode: command.includes('test -d /repo/.git') ? 0 : 1,
+			stdout: '',
+			stderr: '',
+		}));
+		const setup = vi.fn().mockResolvedValue(undefined);
+
+		expect(await ensureTriageWorkspace({ exec }, setup)).toBe(true);
+		expect(setup).toHaveBeenCalledOnce();
 	});
 
 	it('recreates a checkout lost with a replacement container', async () => {
