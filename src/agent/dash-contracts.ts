@@ -41,6 +41,16 @@ export interface SessionSummary {
 	 * `failed`. Null when the issue has no status label, or it isn't known yet.
 	 */
 	triageStatus: string | null;
+	/**
+	 * The pull request fixing an issue (a Factory fix branch, or one whose
+	 * body closes the issue), and the CI status of its head commit.
+	 */
+	pullRequest: {
+		number: number;
+		url: string;
+		state: 'open' | 'merged' | 'closed';
+	} | null;
+	ciStatus: 'pending' | 'passing' | 'failed' | null;
 	/** The category of the most recent event. */
 	lastCategory: string;
 	/** `owner/repo`. */

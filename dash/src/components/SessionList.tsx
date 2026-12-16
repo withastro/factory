@@ -12,6 +12,9 @@ import {
 import {
 	ASSIGNEE_ME,
 	ASSIGNEE_NONE,
+	CI_LABELS,
+	CI_NONE,
+	ciLabel,
 	DEFAULT_QUERY,
 	filterOptions,
 	filterSessions,
@@ -29,7 +32,7 @@ import {
 	verdictLabel,
 } from '../lib/list-query.ts';
 import { inView, sessionHref, VIEWS, type ViewId } from '../lib/views.ts';
-import { FilterIcon, Inbox, SearchIcon, StatusIcon } from './Icons.tsx';
+import { CiIcon, FilterIcon, Inbox, SearchIcon, StatusIcon } from './Icons.tsx';
 
 const GROUPS: DisplayStatus[] = ['running', 'failed', 'idle'];
 
@@ -143,6 +146,8 @@ export function SessionList(props: {
 	const showTriage = () =>
 		props.view !== 'advisories' &&
 		(options().hasIssues || query().triage !== null);
+	const showCi = () =>
+		props.view !== 'advisories' && (options().hasIssues || query().ci !== null);
 	/** Logins to offer, including one from the URL that isn't in the list. */
 	const assigneeLogins = () => {
 		const current = query().assignee;
@@ -282,6 +287,22 @@ export function SessionList(props: {
 						<option value={TRIAGE_NONE}>No status</option>
 					</select>
 				</Show>
+				<Show when={showCi()}>
+					<select
+						class={chipClass(query().ci !== null)}
+						aria-label="CI status"
+						value={query().ci ?? ''}
+						onChange={(event) =>
+							update({ ci: event.currentTarget.value || null })
+						}
+					>
+						<option value="">Any CI status</option>
+						<For each={Object.keys(CI_LABELS)}>
+							{(status) => <option value={status}>{ciLabel(status)}</option>}
+						</For>
+						<option value={CI_NONE}>No pull request</option>
+					</select>
+				</Show>
 				<Show when={showVerdict()}>
 					<select
 						class={chipClass(query().verdict !== null)}
@@ -375,6 +396,23 @@ export function SessionList(props: {
 													{(status) => (
 														<span class={`verdict triage-${status()}`}>
 															{triageLabel(status())}
+														</span>
+													)}
+												</Show>
+												<Show
+													when={
+														session().pullRequest?.state === 'open' &&
+														session().ciStatus
+													}
+												>
+													{(ci) => (
+														<span
+															class={`row-ci ci-${ci()}`}
+															role="img"
+															aria-label={ciLabel(ci())}
+															title={`#${session().pullRequest?.number}: ${ciLabel(ci())}`}
+														>
+															<CiIcon status={ci()} size={12} />
 														</span>
 													)}
 												</Show>

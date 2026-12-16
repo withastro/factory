@@ -1254,3 +1254,32 @@ kbd {
 	flex: none;
 	overflow: visible;
 }
+
+/* CI on an issue's pull request. */
+.row-ci {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.ci-passing {
+	color: var(--green);
+}
+
+.ci-failed {
+	color: var(--red);
+}
+
+.ci-pending {
+	color: var(--yellow);
+}
+
+.property-link {
+	color: inherit;
+	text-decoration: none;
+}
+
+.property-link:hover {
+	background: var(--bg-hover);
+}

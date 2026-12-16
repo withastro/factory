@@ -21,14 +21,16 @@ import {
 	statusLabel,
 	subjectKey,
 } from '../lib/format.ts';
-import { triageLabel, verdictLabel } from '../lib/list-query.ts';
+import { ciLabel, triageLabel, verdictLabel } from '../lib/list-query.ts';
 import { buildTimeline } from '../lib/timeline.ts';
 import { Composer } from './Composer.tsx';
 import {
 	Alert,
 	Archive,
+	CiIcon,
 	ExternalLink,
 	IssueIcon,
+	PullRequestIcon,
 	Shield,
 	StatusIcon,
 } from './Icons.tsx';
@@ -211,6 +213,19 @@ export function SessionView(props: SessionViewProps) {
 							{summary().archivedAt ? 'Unarchive' : 'Archive'}
 						</button>
 					</Show>
+					<Show when={summary().pullRequest}>
+						{(pull) => (
+							<a
+								class="button-ghost"
+								href={pull().url}
+								target="_blank"
+								rel="noreferrer"
+							>
+								<PullRequestIcon size={13} />
+								Pull request #{pull().number}
+							</a>
+						)}
+					</Show>
 					<Show when={summary().url}>
 						{(url) => (
 							<a
@@ -258,6 +273,34 @@ export function SessionView(props: SessionViewProps) {
 										{triageLabel(status())}
 									</span>
 								</span>
+							)}
+						</Show>
+						<Show when={summary().pullRequest}>
+							{(pull) => (
+								<a
+									class="property property-link"
+									href={pull().url}
+									target="_blank"
+									rel="noreferrer"
+								>
+									<PullRequestIcon size={12} />
+									<span>#{pull().number}</span>
+									<Show
+										when={pull().state === 'open' && summary().ciStatus}
+										fallback={
+											<span class="muted">
+												{pull().state === 'merged' ? 'Merged' : 'Closed'}
+											</span>
+										}
+									>
+										{(ci) => (
+											<span class={`row-ci ci-${ci()}`}>
+												<CiIcon status={ci()} size={12} />
+												{ciLabel(ci())}
+											</span>
+										)}
+									</Show>
+								</a>
 							)}
 						</Show>
 						<Show when={summary().verdict}>

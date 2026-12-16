@@ -24,6 +24,7 @@ import {
 import {
 	ASSIGNEE_ME,
 	ASSIGNEE_NONE,
+	CI_NONE,
 	DEFAULT_QUERY,
 	filterOptions,
 	filterSessions,
@@ -70,6 +71,8 @@ const session: SessionSummary = {
 	assignees: [],
 	verdict: null,
 	triageStatus: null,
+	pullRequest: null,
+	ciStatus: null,
 	lastCategory: 'security_advisory',
 	repository: 'withastro/astro',
 	subject: 'advisory GHSA-ff38-p3qj-4pmf',
@@ -646,6 +649,8 @@ describe('list filters', () => {
 			title: 'Glob loader ignores new files',
 			assignees: ['MatthewP'],
 			triageStatus: 'fix_pending',
+			pullRequest: { number: 19090, url: 'u', state: 'open' },
+			ciStatus: 'passing',
 			createdAt: '2026-12-10T00:00:00Z',
 			updatedAt: '2026-12-14T10:00:00Z',
 		}),
@@ -714,6 +719,26 @@ describe('list filters', () => {
 			'none',
 		);
 		expect(isNarrowed({ ...DEFAULT_QUERY, triage: 'none' })).toBe(true);
+	});
+
+	it('filters by CI on the open pull request', () => {
+		expect(ids({ ci: 'passing' })).toEqual(['a']);
+		expect(ids({ ci: 'failed' })).toEqual([]);
+		expect(ids({ ci: CI_NONE })).toEqual(['c', 'b']);
+		expect(ids({ triage: 'fix_pending', ci: 'passing' })).toEqual(['a']);
+		expect(
+			filterSessions(
+				[
+					{
+						...sessions[0],
+						pullRequest: { number: 1, url: 'u', state: 'merged' },
+					},
+				],
+				{ ...DEFAULT_QUERY, ci: 'passing' },
+				null,
+			),
+		).toEqual([]);
+		expect(parseListQuery(new URLSearchParams('ci=failed')).ci).toBe('failed');
 	});
 
 	it('searches titles, numbers, GHSA ids, and repositories', () => {

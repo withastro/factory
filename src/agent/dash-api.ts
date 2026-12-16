@@ -16,6 +16,7 @@ import {
 	type SessionSummary,
 	type SessionTranscript,
 } from './dash-contracts.ts';
+import { backfillPullRequests } from './pull-request-ci-sync.ts';
 import { SESSION_INDEX_NAME } from './session-index.ts';
 import { isRunning } from './session-status.ts';
 import { startAgentEvent } from './start.ts';
@@ -31,6 +32,7 @@ const LOGIN_TTL_MS = 6 * 60 * 60 * 1000;
 /** Advisory verdicts from before they were indexed are filled in once per isolate. */
 let verdictsBackfilled = false;
 let triageStatusesBackfilled = false;
+let pullRequestsBackfilled = false;
 
 /**
  * The dash's view into agent sessions, exposed only as an entrypoint on a
@@ -84,6 +86,11 @@ export class DashApi extends WorkerEntrypoint<WorkerEnv> implements DashApiRpc {
 		if (!triageStatusesBackfilled) {
 			triageStatusesBackfilled = true;
 			await this.backfillTriageStatuses(sessions);
+		}
+		if (!pullRequestsBackfilled) {
+			pullRequestsBackfilled = true;
+			await backfillPullRequests(this.env);
+			return this.index().listSessions();
 		}
 		return sessions;
 	}

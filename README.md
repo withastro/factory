@@ -395,6 +395,18 @@ session from the dash, closing the advisory (`close_advisory`) archives it
 automatically, reopening un-archives it, and any new event on an archived
 session un-archives it, so nothing that needs attention stays hidden.
 
+The list can be filtered (assignee, repository, triage status, CI status,
+advisory verdict, text) and sorted, with the filters in the URL. Issue
+sessions carry their triage status (from the issue's labels) and the pull
+request that fixes the issue: Factory's `factory/fix-<n>` branch, or any pull
+request whose body closes it (`pull_request` webhooks link it). CI is the
+roll-up of the latest check runs and commit statuses on the pull request's
+head commit: running as soon as it opens or gets new commits, failing once
+any check fails, passing once all finish without failing. It's recomputed on
+`check_run` and `check_suite` webhooks for that commit, in the background
+after the webhook responds. Filtering to Fix verified and CI passing shows
+what's ready to merge.
+
 Maintainers show up by GitHub login and avatar. Access's JWT only carries
 an email, so the dash asks Access's `get-identity` endpoint (with the
 user's own `CF_Authorization` cookie) for their GitHub user ID, and

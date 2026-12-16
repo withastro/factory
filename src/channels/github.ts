@@ -1,4 +1,5 @@
 import { createGitHubChannel } from '@flue/github';
+import type { Context } from 'hono';
 import * as v from 'valibot';
 import {
 	adversaryCoordinatorKey,
@@ -10,6 +11,14 @@ import {
 	issueTriageRequestedEvent,
 } from '../agent/categories.ts';
 import { issueSessionId } from '../agent/contracts.ts';
+import {
+	checkUpdateIntent,
+	pullRequestLinkIntent,
+} from '../agent/pull-request-ci.ts';
+import {
+	syncChecks,
+	syncPullRequestLink,
+} from '../agent/pull-request-ci-sync.ts';
 import { SESSION_INDEX_NAME } from '../agent/session-index.ts';
 import { startAgentEvent } from '../agent/start.ts';
 import { refreshTriageStatus } from '../agent/triage-status.ts';
@@ -87,9 +96,29 @@ async function updateIssueAssignees(
 	}
 }
 
+/**
+ * Alongside routing: keep issue sessions' pull requests and CI status
+ * current for the dash. Runs after the response, and never affects it.
+ */
+function trackPullRequestCi(
+	c: Context<AppHonoEnv>,
+	eventName: string,
+	payload: unknown,
+): void {
+	const body = payload as Parameters<typeof pullRequestLinkIntent>[1];
+	const link = pullRequestLinkIntent(eventName, body);
+	if (link) {
+		c.executionCtx.waitUntil(syncPullRequestLink(c.env, link));
+		return;
+	}
+	const checks = checkUpdateIntent(eventName, body);
+	if (checks) c.executionCtx.waitUntil(syncChecks(c.env, checks));
+}
+
 export const githubChannel = createGitHubChannel<AppHonoEnv>({
 	webhookSecret: requiredProcessEnv('GITHUB_WEBHOOK_SECRET'),
 	async webhook({ c, delivery }) {
+		trackPullRequestCi(c, delivery.name, delivery.payload);
 		const dispatch = routeDelivery(
 			delivery.name,
 			delivery.payload as Parameters<typeof routeDelivery>[1],

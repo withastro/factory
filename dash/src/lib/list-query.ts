@@ -26,6 +26,8 @@ export interface ListQuery {
 	verdict: string | null;
 	/** An issue triage status, `none` for none, or null for any. */
 	triage: string | null;
+	/** A pull request CI status, `none` for no pull request, or null for any. */
+	ci: string | null;
 	/** Free text matched against title, number or GHSA id, and repository. */
 	q: string;
 	sort: SortOrder;
@@ -37,6 +39,7 @@ export const DEFAULT_QUERY: ListQuery = {
 	repo: null,
 	verdict: null,
 	triage: null,
+	ci: null,
 	q: '',
 	sort: 'updated',
 };
@@ -82,6 +85,19 @@ export function triageLabel(status: string): string {
 	return TRIAGE_LABELS[status] ?? status.replaceAll('_', ' ');
 }
 
+/** `ci` value for sessions without a pull request. */
+export const CI_NONE = 'none';
+
+export const CI_LABELS: Record<string, string> = {
+	passing: 'CI passing',
+	failed: 'CI failing',
+	pending: 'CI running',
+};
+
+export function ciLabel(status: string): string {
+	return CI_LABELS[status] ?? `CI ${status}`;
+}
+
 export const SORT_LABELS: Record<SortOrder, string> = {
 	updated: 'Recently updated',
 	newest: 'Newest',
@@ -101,6 +117,7 @@ export function parseListQuery(params: URLSearchParams): ListQuery {
 		repo: text('repo', 200),
 		verdict: text('verdict', 50),
 		triage: text('triage', 50),
+		ci: text('ci', 20),
 		q: text('q') ?? '',
 		sort: sort && SORTS.includes(sort) ? sort : 'updated',
 	};
@@ -114,6 +131,7 @@ export function listQueryParams(query: ListQuery): URLSearchParams {
 	if (query.repo) params.set('repo', query.repo);
 	if (query.verdict) params.set('verdict', query.verdict);
 	if (query.triage) params.set('triage', query.triage);
+	if (query.ci) params.set('ci', query.ci);
 	if (query.q.trim()) params.set('q', query.q.trim());
 	if (query.sort !== 'updated') params.set('sort', query.sort);
 	return params;
@@ -126,6 +144,7 @@ export function isNarrowed(query: ListQuery): boolean {
 			query.repo ||
 			query.verdict ||
 			query.triage ||
+			query.ci ||
 			query.q.trim(),
 	);
 }
@@ -180,6 +199,8 @@ export function filterSessions<
 		| 'verdict'
 		| 'kind'
 		| 'triageStatus'
+		| 'pullRequest'
+		| 'ciStatus'
 		| 'title'
 		| 'subject'
 		| 'createdAt'
@@ -192,6 +213,7 @@ export function filterSessions<
 			(!query.repo || session.repository === query.repo) &&
 			(!query.verdict || session.verdict === query.verdict) &&
 			matchesTriage(session, query.triage) &&
+			matchesCi(session, query.ci) &&
 			matchesSearch(session, query.q),
 	);
 	const time = (value: string) => Date.parse(value) || 0;
@@ -213,6 +235,19 @@ export function matchesTriage(
 		return session.kind === 'issue' && session.triageStatus === null;
 	}
 	return session.triageStatus === triage;
+}
+
+/**
+ * `none` matches sessions without a pull request. CI only counts while the
+ * pull request is open: a merged one has nothing left to wait for.
+ */
+export function matchesCi(
+	session: Pick<SessionSummary, 'pullRequest' | 'ciStatus'>,
+	ci: string | null,
+): boolean {
+	if (!ci) return true;
+	if (ci === CI_NONE) return session.pullRequest === null;
+	return session.pullRequest?.state === 'open' && session.ciStatus === ci;
 }
 
 /** Which sessions a status filter shows. */
