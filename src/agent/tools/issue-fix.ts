@@ -272,6 +272,44 @@ export function useIssueFixTools(
 	});
 
 	useTool({
+		name: 'update_pull_request',
+		description: `Edit the title or body of the fix's open pull request (from \`${branch}\`), for example to close another issue the fix also resolves (add \`Closes #<n>\`) or to describe new commits. Follow get_pr_writing_guide. The body always keeps closing #${issueNumber}. Acts only on this issue's own fix pull request.`,
+		input: v.pipe(
+			v.object({
+				title: v.optional(
+					v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
+				),
+				body: v.optional(
+					v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(20_000)),
+				),
+			}),
+			v.check(
+				(edit) => edit.title !== undefined || edit.body !== undefined,
+				'Pass a new title, body, or both.',
+			),
+		),
+		async run({ data }) {
+			const client = await issue.github();
+			const open = await findOpenPullRequest(client, owner, repo, branch);
+			if (!open) {
+				throw new Error(
+					`No open pull request from ${branch}. Open one with open_pull_request.`,
+				);
+			}
+			await client.rest.pulls.update({
+				owner,
+				repo,
+				pull_number: open.number,
+				...(data.title !== undefined ? { title: data.title } : {}),
+				...(data.body !== undefined
+					? { body: withClosesLine(data.body, issueNumber) }
+					: {}),
+			});
+			return { output: { updated: true, number: open.number, url: open.url } };
+		},
+	});
+
+	useTool({
 		name: 'close_pull_request',
 		description: `Close the fix's pull request (from \`${branch}\`) without merging, after commenting on it why. Only when a maintainer asks, or the fix turned out wrong or was superseded. The branch stays, so a new fix can be pushed and a new pull request opened later. Acts only on this issue's own fix pull request.`,
 		input: v.object({

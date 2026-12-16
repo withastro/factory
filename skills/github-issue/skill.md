@@ -25,6 +25,7 @@ The status label (`triage: needs reproduction`, `triage: fix pending`, and so on
 - `push_fix_branch` — commit your changes and push them to the issue's fix branch (`factory/fix-<number>`).
 - `publish_preview_release` — have the repository's CI publish an installable preview of the fix branch, for the reporter to try.
 - `get_pr_writing_guide`, `open_pull_request` — open the fix's pull request.
+- `update_pull_request` — edit the fix pull request's title or body: when new commits change what it does, or to close another issue it also fixes (add `Closes #<n>`). Read the current body first (`read_issue` with the pull request's number) and pass the whole new body.
 - `close_pull_request` — close the fix's pull request without merging, after a comment on it saying why: when a maintainer asks, or the fix turned out wrong or was superseded. It acts only on this issue's own fix pull request; other pull requests are for maintainers.
 - `close_issue` — close the issue, after a comment saying why (see "Closing").
 - `reopen_issue` — reopen a closed issue, at most once per session.
