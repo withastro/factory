@@ -77,6 +77,33 @@ export async function loadLiveReleaseSecurityTarget(
 	};
 }
 
+/**
+ * Whether the release head contains the base branch commit it's reviewed
+ * against. GitHub reports the base branch's current tip as the pull
+ * request's base, so a release branch rebuilt from an older commit (two
+ * release workflow runs racing) doesn't.
+ */
+export async function releaseHeadContainsBase(
+	client: InstallationClient,
+	input: Pick<
+		ReleaseSecurityWorkflowParams,
+		'owner' | 'repo' | 'baseSha' | 'headSha'
+	>,
+): Promise<boolean> {
+	const response = await client.rest.repos.compareCommitsWithBasehead({
+		owner: input.owner,
+		repo: input.repo,
+		basehead: `${input.baseSha}...${input.headSha}`,
+		per_page: 1,
+	});
+	return compareContainsBase(response.data.status);
+}
+
+/** `ahead` or `identical`: the head has every commit of the base. */
+export function compareContainsBase(status: string): boolean {
+	return status === 'ahead' || status === 'identical';
+}
+
 export function liveTargetMatches(
 	input: ReleaseSecurityWorkflowParams,
 	live: LiveReleaseSecurityTarget,

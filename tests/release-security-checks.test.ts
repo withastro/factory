@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { InstallationClient } from '../src/github/client.ts';
 import {
+	behindBaseCheckOutput,
 	completeReleaseSecurityChecks,
 	startReleaseSecurityCheck,
 } from '../src/release-security/checks.ts';
+import { compareContainsBase } from '../src/release-security/github.ts';
 
 const input = {
 	owner: 'withastro',
@@ -59,5 +61,37 @@ describe('release security checks', () => {
 		expect(update).toHaveBeenCalledWith(
 			expect.objectContaining({ conclusion, check_run_id: 42 }),
 		);
+	});
+
+	it('reports a release branch behind its base plainly, still failing', async () => {
+		const { client, update } = createClient();
+		const target = {
+			headRef: 'changeset-release/main',
+			headSha: 'c8d2040ab19dec10ce782554552c12dd7a53b080',
+			baseRef: 'main',
+			baseSha: 'a41bed2d5dc202a17f3b8766083438bf0ee01e44',
+		};
+		await completeReleaseSecurityChecks(
+			client,
+			input,
+			{ verdict: 'INCOMPLETE', reviewedSha: input.headSha },
+			[42],
+			behindBaseCheckOutput(target),
+		);
+		const call = (
+			update.mock.calls[0] as unknown as [Record<string, unknown>]
+		)[0];
+		expect(call).toMatchObject({ conclusion: 'failure', check_run_id: 42 });
+		const output = call.output as { title: string; summary: string };
+		expect(output.title).toBe('Release branch is behind main');
+		expect(output.summary).toContain(target.baseSha);
+		expect(output.summary).not.toContain('withheld');
+	});
+
+	it('treats only ahead or identical heads as containing the base', () => {
+		expect(compareContainsBase('ahead')).toBe(true);
+		expect(compareContainsBase('identical')).toBe(true);
+		expect(compareContainsBase('behind')).toBe(false);
+		expect(compareContainsBase('diverged')).toBe(false);
 	});
 });
