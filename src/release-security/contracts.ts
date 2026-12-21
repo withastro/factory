@@ -57,6 +57,7 @@ export type ReleaseSecurityResult = v.InferOutput<
 
 export type ReleaseSecurityWorkflowOutcome =
 	| { outcome: 'stale'; reason: string }
+	| { outcome: 'behind-base'; reason: string }
 	| {
 			outcome: 'completed';
 			verdict: ReleaseSecurityResult['verdict'];

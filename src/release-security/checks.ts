@@ -47,6 +47,10 @@ export async function completeReleaseSecurityChecks(
 	input: CheckInput,
 	result: Pick<ReleaseSecurityResult, 'verdict' | 'reviewedSha'>,
 	knownCheckRunIds: number[] = [],
+	output: { title: string; summary: string } = checkOutput(
+		input,
+		result.verdict,
+	),
 ): Promise<number[]> {
 	const checkRunIds = new Set(knownCheckRunIds);
 	for (const check of await listChecks(client, input)) {
@@ -67,10 +71,32 @@ export async function completeReleaseSecurityChecks(
 			external_id: input.deliveryId,
 			details_url: input.pullUrl,
 			completed_at: new Date().toISOString(),
-			output: checkOutput(input, result.verdict),
+			output,
 		});
 	}
 	return [...checkRunIds];
+}
+
+/**
+ * The check for a release branch that doesn't contain its base branch's
+ * current commit. Still a failure: merging it would publish changes outside
+ * the reviewed range (and without their changesets). Not a review failure,
+ * so it says what's wrong instead of withholding details.
+ */
+export function behindBaseCheckOutput(
+	input: Pick<
+		ReleaseSecurityWorkflowParams,
+		'headRef' | 'headSha' | 'baseRef' | 'baseSha'
+	>,
+): { title: string; summary: string } {
+	return {
+		title: `Release branch is behind ${input.baseRef}`,
+		summary: [
+			`\`${input.headRef}\` at ${input.headSha} doesn't contain \`${input.baseRef}\`'s current commit ${input.baseSha}, so merging it would release changes this review never saw (and without their changesets).`,
+			'',
+			'This usually means two merges raced the release workflow and the older run pushed last. The review runs again when the release branch is updated, for example by the next merge or by re-running the release workflow on the base branch.',
+		].join('\n'),
+	};
 }
 
 async function listChecks(

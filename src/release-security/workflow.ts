@@ -13,6 +13,7 @@ import {
 } from '../github/client.ts';
 import { ReleaseSecurityReviewer } from './agents/reviewer.ts';
 import {
+	behindBaseCheckOutput,
 	completeReleaseSecurityChecks,
 	startReleaseSecurityCheck,
 } from './checks.ts';
@@ -31,6 +32,7 @@ import {
 	liveTargetMatches,
 	loadLiveReleaseSecurityTarget,
 	postSanitizedReleaseSecurityComment,
+	releaseHeadContainsBase,
 } from './github.ts';
 import { storePrivateReleaseSecurityReport } from './report-store.ts';
 import {
@@ -135,6 +137,49 @@ export class ReleaseSecurityWorkflow extends WorkflowEntrypoint<
 			},
 		);
 		await track('check started', { checkRunId });
+
+		if (input.mode === 'release') {
+			// A release branch rebuilt from an older base commit can't be
+			// reviewed, and won't become reviewable until it's pushed again:
+			// report that plainly instead of failing the workspace step (and
+			// retrying it) with a withheld INCOMPLETE.
+			const containsBase = await step.do(
+				'check release branch contains base',
+				API_STEP,
+				async () => {
+					const client = await createInstallationClient(
+						credentials,
+						input.installationId,
+					);
+					return releaseHeadContainsBase(client, input);
+				},
+			);
+			if (!containsBase) {
+				await step.do(
+					'report release branch behind base',
+					API_STEP,
+					async () => {
+						const client = await createInstallationClient(
+							credentials,
+							input.installationId,
+						);
+						await completeReleaseSecurityChecks(
+							client,
+							input,
+							{ verdict: 'INCOMPLETE', reviewedSha: input.headSha },
+							[checkRunId],
+							behindBaseCheckOutput(input),
+						);
+						return true;
+					},
+				);
+				await finishCoordination();
+				return {
+					outcome: 'behind-base',
+					reason: `${input.headRef} does not contain ${input.baseRef} at ${input.baseSha}.`,
+				};
+			}
+		}
 
 		if (input.mode === 'release') {
 			await step.do(
