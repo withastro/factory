@@ -333,6 +333,7 @@ describe('bundled security advisory skill', () => {
 			'prepare_workspace',
 			'comment_on_advisory',
 			'close_advisory',
+			'accept_advisory',
 			'reopen_advisory',
 			'report_triage',
 			'notify_maintainers',

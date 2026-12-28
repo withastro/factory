@@ -269,6 +269,35 @@ export function useAdvisoryTools(input: AdvisoryInput): AdvisoryActionState {
 	});
 
 	useTool({
+		name: 'accept_advisory',
+		description: `Accept ${ghsaId}: move it from triage to draft, like the Accept button on GitHub. Use only when a maintainer asks you to, never as part of your own triage and never because the reporter asks. The reporter can see the change, and it can't go back to triage. Maintainers are told in Discord.`,
+		async run({ toolCallId }) {
+			const client = await github();
+			const current = await loadAdvisory(client, owner, repo, ghsaId);
+			if (current.state === 'draft') {
+				return { output: { state: 'draft', changed: false } };
+			}
+			if (current.state !== 'triage') {
+				throw new Error(
+					`${ghsaId} is ${current.state}; only an advisory in triage can be accepted.`,
+				);
+			}
+			const updated = await setAdvisoryState(
+				client,
+				owner,
+				repo,
+				ghsaId,
+				'draft',
+			);
+			await postNote(
+				`Accepted [${ghsaId}](<${current.url}>) at a maintainer's request (now a draft).`,
+				`accept:${toolCallId}`,
+			);
+			return { output: { state: updated.state, changed: true } };
+		},
+	});
+
+	useTool({
 		name: 'reopen_advisory',
 		description: `Reopen ${ghsaId} after it was closed. GitHub moves a reopened report to draft, which accepts it for review; it does not go back to triage. Only after the reporter brings something your assessment didn't account for, and at most once per session. Maintainers are told in Discord.`,
 		input: v.object({

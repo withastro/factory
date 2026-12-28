@@ -37,6 +37,7 @@ The burden of proof is on the report. It has to show that an attacker can cause 
 - `list_advisory_comments` — the discussion on the advisory, including comments from maintainers. Read it before you act: if a maintainer has already responded or taken over, don't contradict them — report to Discord and stop. Pass another advisory's id to read its discussion too: for a likely duplicate or precedent, that's where maintainers explained why they closed or accepted it.
 - `prepare_workspace` — clones the repository's default branch into your sandbox, installs dependencies, and builds it. Until you call it you have no checkout. Call it once, before you read code or reproduce; it takes a few minutes.
 - `comment_on_advisory`, `close_advisory`, `reopen_advisory` — act on the advisory.
+- `accept_advisory` — moves the advisory from triage to draft. Only when a maintainer asks for it; never as part of your triage, even for a confirmed `vulnerability`.
 - `report_triage` — post your triage to the maintainers' Discord thread. Required, once, at the end of every new report.
 - `notify_maintainers` — a short note in the same Discord thread, for anything maintainers should know later.
 
@@ -157,7 +158,7 @@ For example, instead of three paragraphs that confirm the behavior and then expl
 
 - **`not-vulnerability`** and **`duplicate`**: comment, then `close_advisory`.
 - **`needs-information`**: comment, and leave it open.
-- **`vulnerability`**: don't comment and don't close. A maintainer takes it from here. Write the reply as a draft in `report_triage` instead: confirm the team can reproduce it and is working on a fix, without promising dates, severity, or a CVE.
+- **`vulnerability`**: don't comment, close, or accept it. A maintainer takes it from here. Write the reply as a draft in `report_triage` instead: confirm the team can reproduce it and is working on a fix, without promising dates, severity, or a CVE.
 
 If `get_advisory` shows the advisory is no longer in triage (a maintainer already closed, accepted, or published it), don't comment or change its state. Report to Discord and stop.
 

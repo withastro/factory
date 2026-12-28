@@ -260,7 +260,8 @@ other capability works exactly as before.
   `comment_on_advisory`, `close_advisory`, `reopen_advisory`,
   `update_advisory` (edits the title, description, severity, CWEs, packages,
   and credits while the advisory is in triage or draft, when a maintainer
-  asks), `report_triage`, `notify_maintainers`, and `prepare_workspace`. The sandbox is attached only
+  asks), `accept_advisory` (moves it from triage to draft, only when a
+  maintainer asks), `report_triage`, `notify_maintainers`, and `prepare_workspace`. The sandbox is attached only
   after `prepare_workspace`, holds no credentials (same clone model as triage),
   and is torn down when the agent finishes each event.
 - **Research tools**, in both advisory and issue sessions, are read-only and
