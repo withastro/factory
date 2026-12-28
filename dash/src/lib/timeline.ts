@@ -219,6 +219,13 @@ export function describeTool(
 				preview: null,
 				icon: 'github',
 			};
+		case 'accept_advisory':
+			return {
+				action: 'accepted the advisory',
+				detail: null,
+				preview: null,
+				icon: 'github',
+			};
 		case 'reopen_advisory':
 			return {
 				action: 'reopened the advisory',
