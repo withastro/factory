@@ -94,7 +94,13 @@ ${input.latestComment.body}
 
 ## Your Task
 
-Determine if this comment is a **positive confirmation** that the fix works. Examples of positive confirmation:
+Read the whole comment. A partial fix is a negative confirmation ("rejected"),
+even if the commenter starts by confirming a success. For example, "Thanks,
+:has() works now, but :is() is still broken" means the fix is incomplete.
+Mention what still fails in the reasoning. An unrelated follow-up question
+doesn't invalidate a confirmation that the original issue is fully resolved.
+
+Determine if this comment is a **positive confirmation** that the fix resolves the whole issue. Examples of positive confirmation:
 - "It works!"
 - "Confirmed, this fixes my issue"
 - "Tested the preview release, the bug is gone"
