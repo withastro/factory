@@ -34,7 +34,6 @@ import { checkPersonaAssignment } from '../personas/personas.ts';
 import { fixBranchName, legacyFixBranchNames } from '../triage/contracts.ts';
 import {
 	countTriageFailures,
-	formatErrorWithCauses,
 	formatFailureComment,
 	MAX_TRIAGE_FAILURES,
 } from '../triage/failure.ts';
@@ -57,6 +56,7 @@ import {
 	type SessionTarget,
 	subjectLabel,
 } from './contracts.ts';
+import { describeRunFailure } from './failure-reason.ts';
 import { decideIssueEvent } from './issue-events.ts';
 import { SESSION_INDEX_NAME } from './session-index.ts';
 import { refreshTriageStatus } from './triage-status.ts';
@@ -191,12 +191,22 @@ export class AgentEventWorkflow extends WorkflowEntrypoint<
 					timeout: '150 minutes',
 				},
 				async () => {
-					const reply = await agent.read(receipt);
-					return reply.submissionId;
+					try {
+						const reply = await agent.read(receipt);
+						return reply.submissionId;
+					} catch (error) {
+						throw new Error(describeRunFailure(receipt.submissionId, error), {
+							cause: error,
+						});
+					}
 				},
 			);
 		} catch (error) {
-			failure = `Agent run failed (submission ${receipt.submissionId}).\n${formatErrorWithCauses(error)}`;
+			// The step's own error already says why; a step timeout doesn't.
+			const message = error instanceof Error ? error.message : String(error);
+			failure = message.includes(receipt.submissionId)
+				? message.replace(/^Error: /, '')
+				: describeRunFailure(receipt.submissionId, error);
 		}
 
 		if (failure !== null) {

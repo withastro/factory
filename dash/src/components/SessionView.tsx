@@ -9,6 +9,7 @@ import {
 import type {
 	SessionSummary,
 	TranscriptMessage,
+	TranscriptSettlement,
 } from '../../../src/agent/dash-contracts.ts';
 import { isRunning } from '../../../src/agent/session-status.ts';
 import {
@@ -22,7 +23,7 @@ import {
 	subjectKey,
 } from '../lib/format.ts';
 import { ciLabel, triageLabel, verdictLabel } from '../lib/list-query.ts';
-import { buildTimeline } from '../lib/timeline.ts';
+import { buildTimeline, latestFailure } from '../lib/timeline.ts';
 import { Composer } from './Composer.tsx';
 import {
 	Alert,
@@ -38,7 +39,7 @@ import { Timeline } from './Timeline.tsx';
 
 interface Conversation {
 	messages: TranscriptMessage[];
-	settlements: Array<{ submissionId: string; outcome: string }>;
+	settlements: TranscriptSettlement[];
 }
 
 export interface SessionViewProps {
@@ -66,7 +67,12 @@ export function SessionView(props: SessionViewProps) {
 	const [sending, setSending] = createSignal(false);
 
 	const conversation = createMemo(() => live() ?? props.conversation);
-	const items = createMemo(() => buildTimeline(conversation()?.messages ?? []));
+	const items = createMemo(() =>
+		buildTimeline(
+			conversation()?.messages ?? [],
+			conversation()?.settlements ?? [],
+		),
+	);
 	const running = createMemo(
 		() => sending() || isRunning(summary(), conversation(), now()),
 	);
@@ -331,7 +337,8 @@ export function SessionView(props: SessionViewProps) {
 						when={
 							!running() &&
 							summary().status === 'failed' &&
-							summary().statusDetail
+							(latestFailure(conversation()?.settlements ?? []) ??
+								summary().statusDetail)
 						}
 					>
 						{(detail) => (
