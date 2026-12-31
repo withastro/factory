@@ -315,6 +315,9 @@ function FailureRow(props: { item: Item<'failure'>; now: number }) {
 						</button>
 					</Show>
 				</div>
+				<Show when={props.item.summary}>
+					<div class="muted">{props.item.summary}</div>
+				</Show>
 				<Show when={open()}>
 					<div class="expanded">
 						<pre>{truncate(props.item.text, 20_000)}</pre>

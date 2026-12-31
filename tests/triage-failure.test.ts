@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { describeRunFailure } from '../src/agent/failure-reason.ts';
 import type { IssueDetails } from '../src/github/issues.ts';
 import {
 	countTriageFailures,
@@ -63,6 +64,23 @@ describe('triage failure bookkeeping', () => {
 
 		expect(formatErrorWithCauses(run)).toBe(
 			'AgentRunError: Agent run failed.\nCaused by: SubmissionTimeoutError: The agent exceeded its 45-minute deadline.',
+		);
+	});
+
+	it('leads with a plain explanation when the model refused', () => {
+		const run = new Error('Agent run failed.', {
+			cause: {
+				name: 'FlueError',
+				message: 'Cyber safeguards flagged this message.',
+			},
+		});
+		const text = describeRunFailure('sub_1', run);
+		expect(text).toMatch(/^The model's cyber safeguards stopped this run\./);
+		expect(text).toContain('submission sub_1');
+		expect(text).toContain('Caused by: FlueError: Cyber safeguards flagged');
+
+		expect(describeRunFailure('sub_2', new Error('boom'))).toBe(
+			'Agent run failed (submission sub_2).\nError: boom',
 		);
 	});
 

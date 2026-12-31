@@ -43,6 +43,7 @@ import {
 	buildTimeline,
 	describeTool,
 	hasUnsettledWork,
+	latestFailure,
 	trimMessages,
 } from '../dash/src/lib/timeline.ts';
 import {
@@ -266,6 +267,76 @@ describe('dash timeline', () => {
 			'running',
 			'failed',
 		]);
+	});
+
+	it('shows why runs failed, where they failed', () => {
+		const event = (id: string, submissionId: string, timestamp: string) => ({
+			id,
+			role: 'system' as const,
+			purpose: 'dispatch',
+			submissionId,
+			timestamp,
+			signal: { attributes: { category: 'dash_message' } },
+			parts: [{ type: 'text' as const, text: 'Rerun this' }],
+		});
+		const refusal =
+			'Cyber safeguards flagged this message. See https://example.com.';
+		const settlements = [
+			{
+				submissionId: 'refused',
+				outcome: 'failed',
+				error: { message: `dispatch(refused) failed: ${refusal}` },
+				timestamp: '2026-12-28T10:05:00.000Z',
+			},
+			// Failed before it wrote anything to the conversation.
+			{
+				submissionId: 'silent',
+				outcome: 'failed',
+				error: { message: 'The sandbox stopped.' },
+				timestamp: '2026-12-29T10:00:00.000Z',
+			},
+			{ submissionId: 'fine', outcome: 'completed' },
+		];
+		const items = buildTimeline(
+			[
+				event('a', 'refused', '2026-12-28T10:00:00.000Z'),
+				event('b', 'fine', '2026-12-30T10:00:00.000Z'),
+			],
+			settlements,
+		);
+		expect(items.map((item) => item.key)).toEqual([
+			'a',
+			'settlement:refused',
+			'settlement:silent',
+			'b',
+		]);
+		expect(items[1]).toMatchObject({
+			kind: 'failure',
+			summary: expect.stringContaining('cyber safeguards stopped this run'),
+			text: refusal,
+		});
+		expect(items[2]).toMatchObject({ summary: 'The sandbox stopped.' });
+
+		expect(latestFailure(settlements)).toBeNull();
+		expect(latestFailure(settlements.slice(0, 2))).toBe('The sandbox stopped.');
+		expect(latestFailure(settlements.slice(0, 1))).toContain(refusal);
+	});
+
+	it('does not repeat a failure the conversation already shows', () => {
+		const items = buildTimeline(
+			[
+				{
+					id: 'm',
+					role: 'system',
+					submissionId: 's',
+					settlement: { outcome: 'failed' },
+					parts: [{ type: 'text', text: 'boom' }],
+				},
+			],
+			[{ submissionId: 's', outcome: 'failed', error: { message: 'boom' } }],
+		);
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({ kind: 'failure', summary: 'boom' });
 	});
 
 	it('knows when work is still in flight', () => {

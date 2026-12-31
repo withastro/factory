@@ -11,7 +11,12 @@
 import type {
 	TranscriptMessage,
 	TranscriptPart,
+	TranscriptSettlement,
 } from '../../../src/agent/dash-contracts.ts';
+import {
+	explainFailure,
+	settlementFailure,
+} from '../../../src/agent/failure-reason.ts';
 import { categoryLabel, extractEventJson } from './format.ts';
 
 export type TimelineItem =
@@ -61,6 +66,8 @@ export type TimelineItem =
 			kind: 'failure';
 			key: string;
 			outcome: string;
+			/** The reason, short enough to show without expanding. */
+			summary: string;
 			text: string;
 			timestamp: string | undefined;
 	  }
@@ -70,48 +77,114 @@ export type ToolIcon = 'github' | 'terminal' | 'flag' | 'box' | 'bell' | 'tool';
 
 export function buildTimeline(
 	messages: readonly TranscriptMessage[],
+	settlements: readonly TranscriptSettlement[] = [],
 ): TimelineItem[] {
 	const items: TimelineItem[] = [];
-	for (const message of messages) {
-		if (message.display === 'hidden') continue;
-		if (message.settlement) {
-			items.push({
+	const failures = placeFailures(messages, settlements);
+	items.push(...(failures.get(-1) ?? []));
+	messages.forEach((message, index) => {
+		items.push(...messageItems(message), ...(failures.get(index) ?? []));
+	});
+	return items;
+}
+
+/**
+ * Failed runs that left no message saying so, keyed by the index of the
+ * message each one follows: the run's last message, or, for a run that
+ * failed before writing any, the last message before it ended.
+ */
+function placeFailures(
+	messages: readonly TranscriptMessage[],
+	settlements: readonly TranscriptSettlement[],
+): Map<number, TimelineItem[]> {
+	const placed = new Map<number, TimelineItem[]>();
+	const announced = new Set(
+		messages
+			.filter((message) => message.settlement)
+			.map((message) => message.submissionId),
+	);
+	for (const settlement of settlements) {
+		const { submissionId, timestamp } = settlement;
+		const failure = settlementFailure(settlement);
+		if (!failure || announced.has(submissionId)) continue;
+		let index = messages.findLastIndex(
+			(message) => message.submissionId === submissionId,
+		);
+		if (index === -1) {
+			index = timestamp
+				? messages.findLastIndex(
+						(message) =>
+							message.timestamp !== undefined &&
+							Date.parse(message.timestamp) <= Date.parse(timestamp),
+					)
+				: messages.length - 1;
+		}
+		placed.set(index, [
+			...(placed.get(index) ?? []),
+			{
+				kind: 'failure',
+				key: `settlement:${submissionId}`,
+				outcome: settlement.outcome,
+				summary: firstLine(failure.summary),
+				text: failure.text,
+				timestamp,
+			},
+		]);
+	}
+	return placed;
+}
+
+/**
+ * Why the latest run failed, or `null` if it didn't. Read from the
+ * conversation, so it also explains failures the session index recorded
+ * without a reason.
+ */
+export function latestFailure(
+	settlements: readonly TranscriptSettlement[],
+): string | null {
+	const last = settlements.at(-1);
+	const failure = last ? settlementFailure(last) : null;
+	if (!failure?.text) return null;
+	return failure.summary === failure.text
+		? failure.text
+		: `${failure.summary}\n\n${failure.text}`;
+}
+
+function messageItems(message: TranscriptMessage): TimelineItem[] {
+	if (message.display === 'hidden') return [];
+	if (message.settlement) {
+		const text = textOf(message.parts);
+		return [
+			{
 				kind: 'failure',
 				key: message.id,
 				outcome: message.settlement.outcome,
-				text: textOf(message.parts),
-				timestamp: message.timestamp,
-			});
-			continue;
-		}
-		if (message.role === 'assistant') {
-			items.push(...assistantItems(message));
-			continue;
-		}
-		if (message.signal || message.purpose === 'dispatch') {
-			items.push(eventItem(message));
-			continue;
-		}
-		const text = textOf(message.parts);
-		if (!text.trim()) continue;
-		if (message.purpose === 'advisory' || message.display === 'diagnostic') {
-			items.push({
-				kind: 'note',
-				key: message.id,
+				summary: firstLine(explainFailure(text) ?? text),
 				text,
 				timestamp: message.timestamp,
-			});
-			continue;
-		}
-		items.push({
+			},
+		];
+	}
+	if (message.role === 'assistant') return assistantItems(message);
+	if (message.signal || message.purpose === 'dispatch') {
+		return [eventItem(message)];
+	}
+	const text = textOf(message.parts);
+	if (!text.trim()) return [];
+	if (message.purpose === 'advisory' || message.display === 'diagnostic') {
+		return [
+			{ kind: 'note', key: message.id, text, timestamp: message.timestamp },
+		];
+	}
+	return [
+		{
 			kind: 'message',
 			key: message.id,
 			author: 'User',
 			body: text,
 			timestamp: message.timestamp,
-		});
-	}
-	return items;
+		},
+	];
 }
 
 function assistantItems(message: TranscriptMessage): TimelineItem[] {

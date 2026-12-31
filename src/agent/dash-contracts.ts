@@ -74,7 +74,15 @@ export interface SessionSummary {
 /** A Flue conversation snapshot, passed through as the runtime returns it. */
 export interface SessionTranscript {
 	messages: TranscriptMessage[];
-	settlements: Array<{ submissionId: string; outcome: string }>;
+	settlements: TranscriptSettlement[];
+}
+
+/** How one run ended. A failed run's `error` is the only record of why. */
+export interface TranscriptSettlement {
+	submissionId: string;
+	outcome: string;
+	error?: unknown;
+	timestamp?: string;
 }
 
 export interface TranscriptMessage {
